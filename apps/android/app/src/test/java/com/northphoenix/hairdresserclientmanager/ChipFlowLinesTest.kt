@@ -23,7 +23,7 @@ class ChipFlowLinesTest {
     @Test
     fun `the plus takes the room of the price, so a picked chip is as wide as it was`() {
         // Unpicked: 14 + label 60 + " · $25" 31 + 14 = 119. Picked: 14 + label 60 + 8 + line 1 + plus.
-        val plus = countChipPlusWidth(unpickedWidth = 119, labelWidth = 60, besideLabel = 14 + 8 + 1, min = 32)
+        val plus = countChipPlusWidth(unpickedWidth = 119, labelWidth = 60, besideLabel = 14 + 8 + 1, min = 28)
 
         assertEquals(36, plus)
         assertEquals(119, 14 + 60 + 8 + 1 + plus)

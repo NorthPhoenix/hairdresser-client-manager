@@ -350,7 +350,7 @@ private fun MenuChoices(
             moreDescription = stringResource(R.string.service_pick_one_more, item.name),
             lessDescription = stringResource(R.string.service_pick_one_less),
             countDescription = stringResource(R.string.service_picked_count, times),
-            // One visit has one Travel Fee: it is added by itself with the place, not by the dozen.
+            // The Travel Fee is picked once per Client: it comes with the place, not by the dozen.
             repeatable = !item.travelFee,
         )
     }

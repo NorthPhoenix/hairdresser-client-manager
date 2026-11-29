@@ -84,6 +84,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -640,7 +642,8 @@ fun ChoiceChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: M
  * A tap picks it, or, while it is picked, takes one away, so a chip picked once is unpicked by a
  * tap as a [ChoiceChip] is. While it is picked, a "+" takes the place of [detail] and picks it once
  * more ([onMore]; dimmed and inert when null), and from twice on a badge on its corner says how many
- * times. [moreDescription] is read out for the "+", [lessDescription] for what a tap on a picked
+ * times. [moreDescription] is read out for the "+" (and is a TalkBack action of the picked chip,
+ * which TalkBack has as one node whatever its form), [lessDescription] for what a tap on a picked
  * chip does, and [countDescription] (from twice on) for the count. A chip that is not [repeatable],
  * or whose text does not fit on one line where it is, keeps its [detail] and has no "+", as a
  * [ChoiceChip], with the badge all the same.
@@ -709,19 +712,9 @@ fun CountChip(
                     Modifier
                         .weight(1f, fill = false)
                         .fillMaxHeight()
-                        .clickable(onClickLabel = if (picked) lessDescription else null, onClick = tap)
-                        .semantics {
-                            role = Role.RadioButton
-                            selected = picked
-                            // The price too, which a chip with its "+" does not show.
-                            contentDescription = unpicked
-                            if (count > 1 && countDescription != null) stateDescription = countDescription
-                            // Without its "+" (a text on more lines), one more is still at hand to TalkBack.
-                            val more = onMore
-                            if (!plus && withPlus && more != null) {
-                                customActions = listOf(CustomAccessibilityAction(moreDescription) { more(); true })
-                            }
-                        }
+                        .clickable(onClick = tap)
+                        // TalkBack has the chip as a whole instead (see the Layout below).
+                        .semantics { hideFromAccessibility() }
                         .padding(start = CountChipPadding, end = if (plus) CountChipLabelEnd else CountChipPadding, top = 8.dp, bottom = 8.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
@@ -767,7 +760,22 @@ fun CountChip(
                 }
             },
         ),
-        modifier = if (withPlus) modifier.layoutId(UnpickedWidth(unpickedWidth)) else modifier,
+        modifier = (if (withPlus) modifier.layoutId(UnpickedWidth(unpickedWidth)) else modifier)
+            // One node for TalkBack whichever form is drawn, so picking the chip keeps the focus on it;
+            // the "+" is a button of its own inside it.
+            .semantics(mergeDescendants = true) {
+                role = Role.RadioButton
+                selected = picked
+                // The price too, which a chip with its "+" does not show.
+                contentDescription = unpicked
+                if (count > 1 && countDescription != null) stateDescription = countDescription
+                onClick(label = if (picked) lessDescription else null) { tap(); true }
+                // Also where the text takes more lines and the chip has no "+".
+                val more = onMore
+                if (withPlus && more != null) {
+                    customActions = listOf(CustomAccessibilityAction(moreDescription) { more(); true })
+                }
+            },
     ) { (plain, withItsPlus, badge), constraints ->
         val chip = (withItsPlus.firstOrNull()?.takeIf { unpickedWidth <= constraints.maxWidth } ?: plain.first())
             .measure(constraints.copy(minWidth = 0, minHeight = 0))
