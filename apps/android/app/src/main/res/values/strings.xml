@@ -293,6 +293,7 @@
     <string name="service_group_frequent">Often used</string>
     <string name="service_group_other">Other</string>
     <string name="service_pick_one_more">Add one more: %1$s</string>
+    <string name="service_picked_count">Picked: %1$d</string>
     <string name="service_for_whom">For whom</string>
     <string name="service_for_whom_add">Person</string>
     <string name="service_for_whom_add_description">Add a person to the Appointment</string>

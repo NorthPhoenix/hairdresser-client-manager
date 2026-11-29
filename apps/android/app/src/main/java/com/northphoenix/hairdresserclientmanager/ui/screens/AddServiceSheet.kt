@@ -350,6 +350,9 @@ private fun MenuChoices(
             onClick = { onToggle(item.id) },
             onMore = onMore?.let { more -> { more(item.id) } },
             moreDescription = stringResource(R.string.service_pick_one_more, label),
+            countDescription = stringResource(R.string.service_picked_count, times),
+            // One visit has one Travel Fee: it is added by itself with the place, not by the dozen.
+            repeatable = !item.travelFee,
         )
     }
 
