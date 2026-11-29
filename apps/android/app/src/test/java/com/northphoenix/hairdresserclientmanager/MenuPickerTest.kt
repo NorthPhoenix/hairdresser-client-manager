@@ -147,6 +147,28 @@ class MenuPickerTest {
     }
 
     @Test
+    fun `one more of a picked item goes beside it, and a tap on it takes one of them back`() {
+        val a = item("A")
+        val b = item("B")
+        val c = item("C")
+        var picked = listOf(a.id, b.id)
+
+        picked = MenuPicker.oneMore(picked, a.id)
+        picked = MenuPicker.oneMore(picked, a.id)
+        assertEquals(listOf(a.id, a.id, a.id, b.id), picked)
+        assertEquals(listOf(a, a, a, b), MenuPicker.picked(listOf(a, b, c), picked))
+
+        // One more of an item not picked yet picks it, last.
+        assertEquals(listOf(a.id, a.id, a.id, b.id, c.id), MenuPicker.oneMore(picked, c.id))
+
+        // A tap takes one away at a time, until it is no longer picked.
+        picked = MenuPicker.toggle(picked, a.id)
+        assertEquals(listOf(a.id, a.id, b.id), picked)
+        picked = MenuPicker.toggle(MenuPicker.toggle(picked, a.id), a.id)
+        assertEquals(listOf(b.id), picked)
+    }
+
+    @Test
     fun `the item editor offers the other groups that contain what is typed`() {
         val menu = listOf(
             item("Стрижка женская", "Стрижки"),

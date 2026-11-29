@@ -52,4 +52,40 @@ class ServicePicksTest {
         // A tap drops the items that left the menu.
         assertEquals(mapOf("mom" to listOf("cut", "color"), "left" to listOf("kids")), picks.tap("mom", "color"))
     }
+
+    @Test
+    fun `one item picked more than once is added that many times, beside each other, for that person only`() {
+        val picks = emptyMap<String, List<String>>()
+            .tap("mom", "kids")
+            .tap("mom", "color")
+            .let { ServicePicks.oneMore(it, menu, "mom", "kids") }
+            .let { ServicePicks.oneMore(it, menu, "mom", "kids") }
+            .tap("son", "kids")
+
+        assertEquals(listOf("kids", "kids", "kids", "color"), picks["mom"])
+        assertEquals(3, ServicePicks.timesOf(picks.getValue("mom"), "kids"))
+        assertEquals(1, ServicePicks.timesOf(picks.getValue("son"), "kids"))
+        assertEquals(
+            listOf(ServicePicks.ForClient("mom", listOf(kids, kids, kids, color)), ServicePicks.ForClient("son", listOf(kids))),
+            ServicePicks.toAdd(picks, menu, listOf("mom", "son")),
+        )
+
+        // A tap on the chip takes one back; at the last one, the person has no picks of it left.
+        val fewer = picks.tap("mom", "kids").tap("mom", "kids")
+
+        assertEquals(listOf("kids", "color"), fewer["mom"])
+        assertEquals(mapOf("son" to listOf("kids")), fewer.tap("mom", "kids").tap("mom", "color"))
+    }
+
+    @Test
+    fun `there is room for one more only below what one add takes`() {
+        val full = mapOf("mom" to List(ServicePicks.LIMIT - 1) { "kids" }, "son" to listOf("cut"))
+        val almost = mapOf("mom" to List(ServicePicks.LIMIT - 1) { "kids" })
+
+        assertEquals(false, ServicePicks.hasRoom(ServicePicks.toAdd(full, menu, listOf("mom", "son"))))
+        assertEquals(true, ServicePicks.hasRoom(ServicePicks.toAdd(almost, menu, listOf("mom", "son"))))
+        // Picks of someone no longer listed, and items no longer on the menu, take no room.
+        assertEquals(true, ServicePicks.hasRoom(ServicePicks.toAdd(full, menu, listOf("mom"))))
+        assertEquals(true, ServicePicks.hasRoom(ServicePicks.toAdd(full + ("son" to listOf("gone")), menu, listOf("mom", "son"))))
+    }
 }

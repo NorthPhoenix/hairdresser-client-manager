@@ -12,11 +12,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -35,6 +37,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.AlertDialog
@@ -69,6 +72,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -621,6 +625,162 @@ fun ChoiceChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: M
         },
         wraps = wraps,
     )
+}
+
+/**
+ * A [ChoiceChip] of an option that can be picked more than once, [count] times, such as a Service
+ * Menu Item picked for two people under one Client: "[label] · [detail]" while it is not picked.
+ * A tap picks it, or, while it is picked, takes one away, so a chip picked once is unpicked by a
+ * tap as a [ChoiceChip] is. While it is picked, a "+" takes the place of [detail] and picks it once
+ * more ([onMore]; dimmed and inert when null), and from twice on the label says how many times
+ * ("Детская ×2"). [moreDescription] is read out for the "+". It shows all of its text on as many
+ * lines as that takes. Put these chips in a [ChipFlow], where picking one never moves a chip.
+ */
+@Composable
+fun CountChip(label: String, detail: String, count: Int, onClick: () -> Unit, onMore: (() -> Unit)?, moreDescription: String, modifier: Modifier = Modifier) {
+    val picked = count > 0
+    val container by animateColorAsState(
+        if (picked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
+        label = "chip",
+    )
+    val border = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+    val content = if (picked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    val style = MaterialTheme.typography.labelMedium
+    // The price stays with its dot when a long name takes the chip onto more lines.
+    val unpicked = "$label ·\u00A0$detail"
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    // How wide the chip is while not picked, which a ChipFlow makes its lines by, as the padding rounds.
+    val unpickedWidth = remember(unpicked, style, density) {
+        measurer.measure(unpicked, style, softWrap = false).size.width + with(density) { CountChipPadding.roundToPx() * 2 }
+    }
+
+    Surface(
+        // Not picked, the chip is as wide as it is: only a picked one says how wide it would be.
+        modifier = if (picked) modifier.layoutId(UnpickedWidth(unpickedWidth)) else modifier,
+        shape = RoundedCornerShape(20.dp),
+        color = container,
+        border = BorderStroke(if (picked) 1.5.dp else 1.dp, border),
+    ) {
+        Row(Modifier.height(IntrinsicSize.Min).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .weight(1f, fill = false)
+                    .fillMaxHeight()
+                    .clickable(onClick = onClick)
+                    .semantics {
+                        role = Role.RadioButton
+                        selected = picked
+                    }
+                    .padding(start = CountChipPadding, end = if (picked) 8.dp else CountChipPadding, top = 8.dp, bottom = 8.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                // A plain space before the count, so a chip short of room takes it onto a line of its own.
+                Text(if (!picked) unpicked else if (count == 1) label else "$label ×$count", style = style, color = content)
+            }
+            if (picked) {
+                Box(Modifier.fillMaxHeight().padding(vertical = 8.dp).width(1.dp).background(border.copy(alpha = 0.35f)))
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .width(36.dp)
+                        .clickable(enabled = onMore != null, role = Role.Button) { onMore?.invoke() }
+                        .semantics { contentDescription = moreDescription },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp), tint = content.copy(alpha = if (onMore != null) 1f else 0.38f))
+                }
+            }
+        }
+    }
+}
+
+private val CountChipPadding = 14.dp
+
+/** What a picked [CountChip] tells the [ChipFlow] it is in: how wide it is while not picked. */
+private data class UnpickedWidth(val px: Int)
+
+private val ChipGap = 8.dp
+
+/**
+ * Chips in lines, as a FlowRow with 8 dp between them lays them out, except that picking a
+ * [CountChip] never moves a chip to another line: the lines are made from how wide the chips are
+ * while not picked (see [ChipFlowLines]), so a tap that picks a chip at the end of a line, or its
+ * "+", leaves it and the chips after it where they were.
+ */
+@Composable
+fun ChipFlow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Layout(content, modifier) { measurables, constraints ->
+        val gap = ChipGap.roundToPx()
+        val maxWidth = if (constraints.hasBoundedWidth) constraints.maxWidth else Int.MAX_VALUE
+        val widths = measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) }
+        val unpicked = measurables.mapIndexed { index, it -> (it.layoutId as? UnpickedWidth)?.px ?: widths[index] }
+        // As narrow as a chip gets without breaking a word of it.
+        val narrowest = measurables.map { it.minIntrinsicWidth(Constraints.Infinity) }
+        val lines = ChipFlowLines.lay(widths, unpicked, narrowest, maxWidth, gap).map { line ->
+            line.map { (index, width) -> measurables[index].measure(Constraints(maxWidth = width)) }
+        }
+        val width = (lines.maxOfOrNull { line -> line.sumOf { it.width } + gap * (line.size - 1) } ?: 0)
+            .coerceIn(constraints.minWidth, constraints.maxWidth)
+        val height = (lines.sumOf { line -> line.maxOf { it.height } } + gap * (lines.size - 1).coerceAtLeast(0))
+            .coerceIn(constraints.minHeight, constraints.maxHeight)
+
+        layout(width, height) {
+            var y = 0
+            lines.forEach { line ->
+                var x = 0
+                line.forEach { chip ->
+                    chip.placeRelative(x, y)
+                    x += chip.width + gap
+                }
+                y += line.maxOf { it.height } + gap
+            }
+        }
+    }
+}
+
+/** The lines of a [ChipFlow], apart from drawing. */
+internal object ChipFlowLines {
+    /**
+     * The chips in lines, each chip as its index and the width it gets, from the [widths] they
+     * take now and the [unpicked] widths they take while not picked. The lines are made from the
+     * unpicked widths, up to [maxWidth] with [gap] between chips, so they are the same whatever is
+     * picked; a chip wider than the line has a line of its own and gets the line's width. On a line
+     * that the chips picked now overfill, those wider than unpicked give the room back, the last
+     * first, and take their text onto more lines: each down to its unpicked width at most, and
+     * never below its [narrowest], where a word of it would break. What they cannot give, the
+     * line keeps: its last chip then reaches a little past [maxWidth], which is better than a
+     * broken word or a chip moved from under the finger.
+     */
+    fun lay(widths: List<Int>, unpicked: List<Int>, narrowest: List<Int>, maxWidth: Int, gap: Int): List<List<Pair<Int, Int>>> {
+        val lines = mutableListOf<MutableList<Int>>()
+        var used = 0
+
+        widths.indices.forEach { index ->
+            val base = unpicked[index].coerceAtMost(maxWidth)
+            val line = lines.lastOrNull()
+
+            if (line != null && used + gap + base <= maxWidth) {
+                line += index
+                used += gap + base
+            } else {
+                lines += mutableListOf(index)
+                used = base
+            }
+        }
+
+        return lines.map { line ->
+            val fitted = line.associateWith { widths[it].coerceAtMost(maxWidth) }
+            var over = fitted.values.sum() + gap * (line.size - 1) - maxWidth
+
+            line.reversed().map { index ->
+                val floor = maxOf(unpicked[index].coerceAtMost(maxWidth), narrowest[index])
+                val give = over.coerceIn(0, (fitted.getValue(index) - floor).coerceAtLeast(0))
+                over -= give
+                index to fitted.getValue(index) - give
+            }.reversed()
+        }
+    }
 }
 
 /**
