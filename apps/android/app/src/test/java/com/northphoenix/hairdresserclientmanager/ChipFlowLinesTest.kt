@@ -2,7 +2,10 @@ package com.northphoenix.hairdresserclientmanager
 
 import com.northphoenix.hairdresserclientmanager.ui.components.ChipFlowLines
 import com.northphoenix.hairdresserclientmanager.ui.components.countChipPlusWidth
+import com.northphoenix.hairdresserclientmanager.ui.components.countChipQuickSecondTap
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The Add Services chips: picking one, or tapping its "+", never moves a chip. */
@@ -24,9 +27,9 @@ class ChipFlowLinesTest {
 
         assertEquals(36, plus)
         assertEquals(119, 14 + 60 + 8 + 1 + plus)
-        // A long price leaves a wide plus; a price under $10 leaves too little, and the plus keeps its least.
-        assertEquals(65, countChipPlusWidth(unpickedWidth = 148, labelWidth = 60, besideLabel = 23, min = 32))
-        assertEquals(32, countChipPlusWidth(unpickedWidth = 110, labelWidth = 60, besideLabel = 23, min = 32))
+        // A long price leaves a wide plus; a price too short leaves too little, and the plus keeps its least.
+        assertEquals(65, countChipPlusWidth(unpickedWidth = 148, labelWidth = 60, besideLabel = 23, min = 28))
+        assertEquals(28, countChipPlusWidth(unpickedWidth = 105, labelWidth = 60, besideLabel = 23, min = 28))
     }
 
     @Test
@@ -35,5 +38,13 @@ class ChipFlowLinesTest {
 
         // However wide the picked ones are now, the layout only ever sees the unpicked widths.
         assertEquals(listOf(listOf(0, 1, 2), listOf(3, 4), listOf(5)), ChipFlowLines.lay(unpicked, maxWidth = 300, gap = gap))
+    }
+
+    @Test
+    fun `a tap on the plus right after a tap picked the chip takes the pick back, as a second tap always has`() {
+        assertTrue(countChipQuickSecondTap(now = 10_300, pickedByTapAt = 10_000))
+        assertFalse(countChipQuickSecondTap(now = 10_500, pickedByTapAt = 10_000))
+        // Picked some other way (restored, or another person's picks shown): the plus adds at once.
+        assertFalse(countChipQuickSecondTap(now = 10_000, pickedByTapAt = Long.MIN_VALUE))
     }
 }

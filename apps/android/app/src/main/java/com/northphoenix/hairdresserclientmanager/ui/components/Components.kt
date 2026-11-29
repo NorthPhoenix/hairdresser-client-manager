@@ -1,5 +1,6 @@
 package com.northphoenix.hairdresserclientmanager.ui.components
 
+import android.os.SystemClock
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
@@ -55,11 +56,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -114,7 +114,6 @@ import com.northphoenix.hairdresserclientmanager.i18n.refusalRes
 import com.northphoenix.hairdresserclientmanager.ui.theme.DisplayFamily
 import com.northphoenix.hairdresserclientmanager.ui.theme.HcmColors
 import com.northphoenix.hairdresserclientmanager.ui.theme.colors
-import kotlinx.coroutines.delay
 
 val ScreenPadding = 20.dp
 
@@ -640,13 +639,13 @@ fun ChoiceChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: M
  * more ([onMore]; dimmed and inert when null), and from twice on a badge on its corner says how many
  * times. [moreDescription] is read out for the "+", [lessDescription] for what a tap on a picked
  * chip does, and [countDescription] (from twice on) for the count. A chip that is not [repeatable],
- * or whose text does not fit on one line, is picked once at most and keeps its [detail], with no
- * "+", as a [ChoiceChip].
+ * or whose text does not fit on one line where it is, keeps its [detail] and has no "+", as a
+ * [ChoiceChip], with the badge all the same.
  *
  * Picked or not, and however many times, the chip is as wide and as tall as it is while not picked
- * (the "+" fills the room of [detail]), so nothing moves when it is tapped. For half a second after
- * the chip is picked, a tap on its "+" is a tap on the chip, so a quick second tap takes the pick
- * back as it always has, rather than adding one more where the price was.
+ * (the "+" fills the room of [detail]), so nothing moves when it is tapped. Right after a tap picks
+ * the chip, a quick second tap on its "+" is a tap on the chip, so it takes the pick back as it
+ * always has, rather than adding one more where the price was.
  */
 @Composable
 fun CountChip(
@@ -662,15 +661,6 @@ fun CountChip(
     repeatable: Boolean = true,
 ) {
     val picked = count > 0
-    // Whether the "+" adds yet: not in the first half second after the chip is picked.
-    var plusReady by remember { mutableStateOf(picked) }
-    LaunchedEffect(picked) {
-        plusReady = false
-        if (picked) {
-            delay(PlusReadyAfterMillis)
-            plusReady = true
-        }
-    }
     val container by animateColorAsState(
         if (picked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
         label = "chip",
@@ -680,14 +670,10 @@ fun CountChip(
     val style = MaterialTheme.typography.labelMedium
     // The price stays with its dot when a long name takes the chip onto more lines.
     val unpicked = "$label ·\u00A0$detail"
-    // Whether the text takes more than one line while not picked: such a chip keeps it, so its
-    // height never changes. Learned as it is drawn unpicked.
-    var wraps by remember(unpicked) { mutableStateOf(false) }
-    val withPlus = picked && repeatable && !wraps
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    // How wide the chip is while not picked, which a ChipFlow makes its lines by, and how wide its
-    // "+" is to keep it that wide, both in pixels as the paddings round.
+    // How wide the chip is on one line while not picked, which a ChipFlow makes its lines by, and how
+    // wide its "+" is to keep it that wide, both in pixels as the paddings round.
     val (unpickedWidth, plusWidth) = remember(unpicked, label, style, density) {
         with(density) {
             val padding = CountChipPadding.roundToPx()
@@ -698,13 +684,16 @@ fun CountChip(
             width to countChipPlusWidth(width, labelWidth, besideLabel, CountChipPlusMin.roundToPx()).toDp()
         }
     }
+    // When a tap last picked the chip (it was not picked before it), for the quick second tap.
+    var pickedByTapAt by remember { mutableLongStateOf(Long.MIN_VALUE) }
+    val tap = {
+        if (!picked) pickedByTapAt = SystemClock.uptimeMillis()
+        onClick()
+    }
+    val withPlus = picked && repeatable
 
-    Box(
-        modifier
-            // As tall a place to tap as a ChoiceChip has.
-            .minimumInteractiveComponentSize()
-            .then(if (withPlus) Modifier.layoutId(UnpickedWidth(unpickedWidth)) else Modifier),
-    ) {
+    @Composable
+    fun Chip(plus: Boolean) {
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = container,
@@ -715,31 +704,28 @@ fun CountChip(
                     Modifier
                         .weight(1f, fill = false)
                         .fillMaxHeight()
-                        .clickable(onClickLabel = if (picked) lessDescription else null, onClick = onClick)
+                        .clickable(onClickLabel = if (picked) lessDescription else null, onClick = tap)
                         .semantics {
                             role = Role.RadioButton
                             selected = picked
-                            // The price too, which a picked chip no longer shows.
+                            // The price too, which a chip with its "+" does not show.
                             contentDescription = unpicked
-                            if (withPlus && count > 1 && countDescription != null) stateDescription = countDescription
+                            if (count > 1 && countDescription != null) stateDescription = countDescription
                         }
-                        .padding(start = CountChipPadding, end = if (withPlus) CountChipLabelEnd else CountChipPadding, top = 8.dp, bottom = 8.dp),
+                        .padding(start = CountChipPadding, end = if (plus) CountChipLabelEnd else CountChipPadding, top = 8.dp, bottom = 8.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    Text(
-                        if (withPlus) label else unpicked,
-                        style = style,
-                        color = content,
-                        onTextLayout = { if (!picked) wraps = it.lineCount > 1 },
-                    )
+                    Text(if (plus) label else unpicked, style = style, color = content)
                 }
-                if (withPlus) {
+                if (plus) {
                     Box(Modifier.fillMaxHeight().padding(vertical = 8.dp).width(CountChipLine).background(border.copy(alpha = 0.35f)))
                     Box(
                         Modifier
                             .fillMaxHeight()
                             .width(plusWidth)
-                            .clickable(enabled = onMore != null, role = Role.Button) { if (plusReady) onMore?.invoke() else onClick() }
+                            .clickable(enabled = onMore != null, role = Role.Button) {
+                                if (countChipQuickSecondTap(SystemClock.uptimeMillis(), pickedByTapAt)) tap() else onMore?.invoke()
+                            }
                             .semantics { contentDescription = moreDescription },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -748,36 +734,65 @@ fun CountChip(
                 }
             }
         }
-        if (withPlus && count > 1) {
-            // On the corner, over the chip: the chip keeps its width as the count grows.
-            Text(
-                count.toString(),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    // Up into the room above the chip that its place to tap has, and no further: a
-                    // group's chips are clipped to their own bounds.
-                    .offset(y = -CountChipTapMargin)
-                    .clearAndSetSemantics {}
-                    .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
-                    .background(MaterialTheme.colorScheme.primary, CircleShape)
-                    .padding(horizontal = 4.dp),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onPrimary,
-                textAlign = TextAlign.Center,
-            )
+    }
+
+    Layout(
+        contents = listOf(
+            { Chip(plus = false) },
+            // The chip with its "+", in place of the one without when its text fits on one line there.
+            { if (withPlus) Chip(plus = true) },
+            {
+                if (count > 1) {
+                    Text(
+                        count.toString(),
+                        modifier = Modifier
+                            .clearAndSetSemantics {}
+                            .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+                            .background(MaterialTheme.colorScheme.primary, CircleShape)
+                            .padding(horizontal = 4.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            },
+        ),
+        modifier = if (withPlus) modifier.layoutId(UnpickedWidth(unpickedWidth)) else modifier,
+    ) { (plain, withItsPlus, badge), constraints ->
+        val chip = (withItsPlus.firstOrNull()?.takeIf { unpickedWidth <= constraints.maxWidth } ?: plain.first())
+            .measure(constraints.copy(minWidth = 0, minHeight = 0))
+        // As big a place to tap as a ChoiceChip has, with the chip in its middle.
+        val tapSize = CountChipTapSize.roundToPx()
+        val width = maxOf(chip.width, tapSize, constraints.minWidth)
+        val height = maxOf(chip.height, tapSize, constraints.minHeight)
+        val count = badge.firstOrNull()?.measure(Constraints())
+        val chipX = (width - chip.width) / 2
+
+        layout(width, height) {
+            chip.placeRelative(chipX, (height - chip.height) / 2)
+            // On the chip's corner, at the top of its place to tap and no higher (a group's chips are
+            // clipped to their bounds): the chip keeps its width as the count grows.
+            count?.placeRelative(chipX + chip.width - count.width, 0)
         }
     }
 }
+
+/**
+ * Whether a tap on a picked [CountChip]'s "+" at [now] is the quick second tap after the tap that
+ * picked it at [pickedByTapAt] (both uptime milliseconds), and so a tap on the chip.
+ */
+internal fun countChipQuickSecondTap(now: Long, pickedByTapAt: Long): Boolean =
+    pickedByTapAt != Long.MIN_VALUE && now - pickedByTapAt in 0 until CountChipQuickSecondTapMillis
+
+private const val CountChipQuickSecondTapMillis = 500L
+
+private val CountChipTapSize = 48.dp
 
 private val CountChipPadding = 14.dp
 private val CountChipLabelEnd = 8.dp
 private val CountChipLine = 1.dp
 private val CountChipPlusMin = 28.dp
 
-/** The room above and below a 40 dp chip in its 48 dp place to tap. */
-private val CountChipTapMargin = 4.dp
-
-private const val PlusReadyAfterMillis = 500L
 
 /**
  * How wide the "+" of a picked [CountChip] is, in pixels: the room the chip had beside its label
