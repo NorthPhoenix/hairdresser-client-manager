@@ -88,4 +88,16 @@ class ServicePicksTest {
         assertEquals(true, ServicePicks.hasRoom(ServicePicks.toAdd(full, menu, listOf("mom"))))
         assertEquals(true, ServicePicks.hasRoom(ServicePicks.toAdd(full + ("son" to listOf("gone")), menu, listOf("mom", "son"))))
     }
+
+    @Test
+    fun `a tap picks no new item once one add is full, but still takes one back`() {
+        val full = mapOf("mom" to List(ServicePicks.LIMIT) { "kids" })
+        val people = listOf("mom", "son")
+
+        assertEquals(full, ServicePicks.tap(full, menu, "son", "cut", people))
+        assertEquals(full, ServicePicks.tap(full, menu, "mom", "cut", people))
+        assertEquals(ServicePicks.LIMIT - 1, ServicePicks.tap(full, menu, "mom", "kids", people).getValue("mom").size)
+        // With room, a tap picks as before.
+        assertEquals(mapOf("son" to listOf("cut")), ServicePicks.tap(emptyMap(), menu, "son", "cut", people))
+    }
 }

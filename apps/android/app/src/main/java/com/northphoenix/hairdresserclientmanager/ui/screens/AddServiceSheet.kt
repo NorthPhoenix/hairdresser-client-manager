@@ -248,10 +248,7 @@ internal fun AddServiceSheet(
                 menuLoad = menuLoad,
                 onRetry = onRetry,
                 pickedIds = picks[pickingFor].orEmpty(),
-                onToggle = { id ->
-                    // An item not picked yet is one Service more, as its "+" is.
-                    if (hasRoom || id in picks[pickingFor].orEmpty()) picks = ServicePicks.toggle(picks, menu, pickingFor, id)
-                },
+                onToggle = { id -> picks = ServicePicks.tap(picks, menu, pickingFor, id, people.map { it.clientId }) },
                 onMore = { id: String -> picks = ServicePicks.oneMore(picks, menu, pickingFor, id) }.takeIf { hasRoom },
             )
             TextAction(

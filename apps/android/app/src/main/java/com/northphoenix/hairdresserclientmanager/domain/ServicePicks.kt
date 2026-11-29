@@ -27,6 +27,14 @@ object ServicePicks {
     fun toggle(picks: Map<String, List<String>>, menu: List<ServiceMenuItem>, clientId: String, itemId: String): Map<String, List<String>> =
         change(picks, menu, clientId) { MenuPicker.toggle(it, itemId) }
 
+    /**
+     * [picks] after a tap on the chip of [itemId] for [clientId], as [toggle], except that an item
+     * not ticked yet is not ticked while the picks of the people of [clientOrder] have no [hasRoom]
+     * for one more Service.
+     */
+    fun tap(picks: Map<String, List<String>>, menu: List<ServiceMenuItem>, clientId: String, itemId: String, clientOrder: List<String>): Map<String, List<String>> =
+        if (itemId in picks[clientId].orEmpty() || hasRoom(toAdd(picks, menu, clientOrder))) toggle(picks, menu, clientId, itemId) else picks
+
     /** [picks] with [itemId] ticked once more for [clientId], beside the times it is ticked already (see [MenuPicker.oneMore]). */
     fun oneMore(picks: Map<String, List<String>>, menu: List<ServiceMenuItem>, clientId: String, itemId: String): Map<String, List<String>> =
         change(picks, menu, clientId) { MenuPicker.oneMore(it, itemId) }

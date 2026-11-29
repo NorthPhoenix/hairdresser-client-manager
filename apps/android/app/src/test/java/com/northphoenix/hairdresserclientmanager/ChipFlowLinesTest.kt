@@ -42,9 +42,10 @@ class ChipFlowLinesTest {
 
     @Test
     fun `a tap on the plus right after a tap picked the chip takes the pick back, as a second tap always has`() {
-        assertTrue(countChipQuickSecondTap(now = 10_300, pickedByTapAt = 10_000))
-        assertFalse(countChipQuickSecondTap(now = 10_500, pickedByTapAt = 10_000))
+        // As quick as a double tap (300 ms on Android) takes it back; a tap at a brisk pace after that adds.
+        assertTrue(countChipQuickSecondTap(now = 10_250, pickedByTapAt = 10_000, within = 300))
+        assertFalse(countChipQuickSecondTap(now = 10_350, pickedByTapAt = 10_000, within = 300))
         // Picked some other way (restored, or another person's picks shown): the plus adds at once.
-        assertFalse(countChipQuickSecondTap(now = 10_000, pickedByTapAt = Long.MIN_VALUE))
+        assertFalse(countChipQuickSecondTap(now = 10_000, pickedByTapAt = Long.MIN_VALUE, within = 300))
     }
 }

@@ -77,16 +77,19 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
@@ -644,8 +647,8 @@ fun ChoiceChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: M
  *
  * Picked or not, and however many times, the chip is as wide and as tall as it is while not picked
  * (the "+" fills the room of [detail]), so nothing moves when it is tapped. Right after a tap picks
- * the chip, a quick second tap on its "+" is a tap on the chip, so it takes the pick back as it
- * always has, rather than adding one more where the price was.
+ * the chip, a second tap on its "+" as quick as a double tap is a tap on the chip, so it takes the
+ * pick back as it always has, rather than adding one more where the price was.
  */
 @Composable
 fun CountChip(
@@ -684,8 +687,10 @@ fun CountChip(
             width to countChipPlusWidth(width, labelWidth, besideLabel, CountChipPlusMin.roundToPx()).toDp()
         }
     }
-    // When a tap last picked the chip (it was not picked before it), for the quick second tap.
-    var pickedByTapAt by remember { mutableLongStateOf(Long.MIN_VALUE) }
+    // When a tap last picked the chip (it was not picked before it), for the quick second tap; kept
+    // with the chip's text, as the chips of a list can change places.
+    var pickedByTapAt by remember(unpicked) { mutableLongStateOf(Long.MIN_VALUE) }
+    val secondTapWithin = LocalViewConfiguration.current.doubleTapTimeoutMillis
     val tap = {
         if (!picked) pickedByTapAt = SystemClock.uptimeMillis()
         onClick()
@@ -711,6 +716,11 @@ fun CountChip(
                             // The price too, which a chip with its "+" does not show.
                             contentDescription = unpicked
                             if (count > 1 && countDescription != null) stateDescription = countDescription
+                            // Without its "+" (a text on more lines), one more is still at hand to TalkBack.
+                            val more = onMore
+                            if (!plus && withPlus && more != null) {
+                                customActions = listOf(CustomAccessibilityAction(moreDescription) { more(); true })
+                            }
                         }
                         .padding(start = CountChipPadding, end = if (plus) CountChipLabelEnd else CountChipPadding, top = 8.dp, bottom = 8.dp),
                     contentAlignment = Alignment.CenterStart,
@@ -724,7 +734,7 @@ fun CountChip(
                             .fillMaxHeight()
                             .width(plusWidth)
                             .clickable(enabled = onMore != null, role = Role.Button) {
-                                if (countChipQuickSecondTap(SystemClock.uptimeMillis(), pickedByTapAt)) tap() else onMore?.invoke()
+                                if (countChipQuickSecondTap(SystemClock.uptimeMillis(), pickedByTapAt, secondTapWithin)) tap() else onMore?.invoke()
                             }
                             .semantics { contentDescription = moreDescription },
                         contentAlignment = Alignment.Center,
@@ -779,12 +789,11 @@ fun CountChip(
 
 /**
  * Whether a tap on a picked [CountChip]'s "+" at [now] is the quick second tap after the tap that
- * picked it at [pickedByTapAt] (both uptime milliseconds), and so a tap on the chip.
+ * picked it at [pickedByTapAt] (both uptime milliseconds), within the system's time for a double
+ * tap ([within]), and so a tap on the chip.
  */
-internal fun countChipQuickSecondTap(now: Long, pickedByTapAt: Long): Boolean =
-    pickedByTapAt != Long.MIN_VALUE && now - pickedByTapAt in 0 until CountChipQuickSecondTapMillis
-
-private const val CountChipQuickSecondTapMillis = 500L
+internal fun countChipQuickSecondTap(now: Long, pickedByTapAt: Long, within: Long): Boolean =
+    pickedByTapAt != Long.MIN_VALUE && now - pickedByTapAt in 0 until within
 
 private val CountChipTapSize = 48.dp
 
