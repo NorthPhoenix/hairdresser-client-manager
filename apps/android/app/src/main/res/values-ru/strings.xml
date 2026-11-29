@@ -290,6 +290,7 @@
     <string name="service_group_frequent">Часто у вас</string>
     <string name="service_group_other">Другое</string>
     <string name="service_pick_one_more">Добавить ещё одну: %1$s</string>
+    <string name="service_pick_one_less">Убрать одну</string>
     <string name="service_picked_count">Выбрано: %1$d</string>
     <string name="service_for_whom">Для кого</string>
     <string name="service_for_whom_add">Человек</string>

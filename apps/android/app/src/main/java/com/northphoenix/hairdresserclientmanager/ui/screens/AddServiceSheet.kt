@@ -349,7 +349,9 @@ private fun MenuChoices(
             count = times,
             onClick = { onToggle(item.id) },
             onMore = onMore?.let { more -> { more(item.id) } },
-            moreDescription = stringResource(R.string.service_pick_one_more, label),
+            // By the whole name: inside a group the chip shows only what parts it from the others.
+            moreDescription = stringResource(R.string.service_pick_one_more, item.name),
+            lessDescription = stringResource(R.string.service_pick_one_less),
             countDescription = stringResource(R.string.service_picked_count, times),
             // One visit has one Travel Fee: it is added by itself with the place, not by the dozen.
             repeatable = !item.travelFee,
