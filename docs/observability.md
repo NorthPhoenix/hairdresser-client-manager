@@ -626,7 +626,7 @@ What the code adds to the event for each part of the domain. Rows are sorted by 
 | `stylist.id` | string | Owners of the share (also set by `loadProfileShareContent`). Written by `findShareLink`. Also written by `authorizePhotoUpload` (Profile Shares). |
 | `upload.action_type` | string | UploadThing's `actionType` (`upload`, `failure`, `multipart-complete`, or `none`). Written by route `POST`. |
 | `upload.completed` | bool | The file arrived and the completion callback ran. Written by `onUploadComplete`. |
-| `upload.decision` | string | `authorized`, `refused`, or `failed` when looking up the Appointment failed (the error's reason is `upload_authorization_failed`). Written by `authorizePhotoUpload`. |
+| `upload.decision` | string | `authorized`, `refused`, or `failed` when the check itself failed: Clerk's sign-in check (reason `upload_sign_in_failed`, written by `middleware`) or the lookup of the Appointment (reason `upload_appointment_lookup_failed`). Written by `authorizePhotoUpload`. |
 | `upload.file_count`, `upload.total_bytes`, `upload.largest_bytes` | int | Files the app asks to upload, their total and largest size. Written by `middleware`. |
 | `upload.file_size_bytes` | int | Size of the arrived file. Written by `onUploadComplete`. |
 | `upload.file_type` | string | Type of the (first) file as the app declares it, or as the storage reports it on completion. Written by `middleware`, `onUploadComplete`. |
@@ -703,7 +703,7 @@ The domain's reason for a refusal or a handled error, from `recordError(…, { r
 | `stylist_created_meanwhile` | handled | Two first requests of a new account overlapped: this one's create of the Stylist was refused on the unique Clerk id, and it took the Stylist the other request had just made. |
 | `travel_fee_switch` | refusal | An edit would switch a Service onto the Travel Fee item or off it (`updateService`). |
 | `unhandled_in_<route_type>` | unexpected | Next.js caught an error nothing else did (`render`, `route`, `action`, `proxy`). |
-| `upload_authorization_failed` | unexpected | Looking up the Appointment of an upload request failed (the database), not a refusal; the upload does not start, and UploadThing answered 500. Written by `authorizePhotoUpload`. |
+| `upload_appointment_lookup_failed` | unexpected | Looking up the Appointment of an upload request failed (the database), not a refusal; the upload does not start, and UploadThing answered 500. Written by `authorizePhotoUpload`. |
 | `upload_sign_in_failed` | unexpected | Clerk failed on an upload request also without its sign-in (its keys or settings), not a refused sign-in; UploadThing answered 500. Written by the upload route. |
 
 Reasons that a rare path may add are named where they are thrown; a search can list the ones in use with `jq` on `error.reason`.

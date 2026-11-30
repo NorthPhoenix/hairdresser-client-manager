@@ -63,6 +63,6 @@ describe("the event of an upload decision", () => {
 
     expect(annotated).toMatchObject({ "upload.decision": "failed", "appointment.id": "appointment_1", "auth.user_id": "clerk_1" });
     expect(annotated).not.toHaveProperty("upload.refusal_code");
-    expect(errors).toEqual([{ error: failure, details: { reason: "upload_authorization_failed" } }]);
+    expect(errors).toEqual([{ error: failure, details: { reason: "upload_appointment_lookup_failed" } }]);
   });
 });

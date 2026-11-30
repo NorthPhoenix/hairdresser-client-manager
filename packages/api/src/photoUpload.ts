@@ -84,7 +84,7 @@ export async function authorizePhotoUpload(
     // The database failed, which is not a refusal. UploadThing answers what the upload route's
     // middleware throws with a 500 of its own and records nothing of it, so the cause is recorded
     // here, and the upload does not start.
-    recordError(error, { reason: "upload_authorization_failed" });
+    recordError(error, { reason: "upload_appointment_lookup_failed" });
     annotate({ "upload.decision": "failed" });
 
     throw error;
