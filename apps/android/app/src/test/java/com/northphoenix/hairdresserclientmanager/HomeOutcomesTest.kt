@@ -86,6 +86,19 @@ class HomeOutcomesTest {
     }
 
     @Test
+    fun `an Appointment just moved to a later day is in neither section, not among today's`() {
+        val today = LocalDate.of(2026, 10, 17)
+        // 19:30 on Sunday in Chicago; and 23:30 on Saturday in Chicago is Sunday in UTC, still today.
+        val sunday = appointment("u1", "2026-10-19T00:30:00Z")
+        val saturdayNight = appointment("s1", "2026-10-18T04:30:00Z")
+
+        val sections = HomeOutcomes.sections(listOf(saturdayNight, sunday), today, chicago)
+
+        assertTrue(sections.unresolved.isEmpty())
+        assertEquals(listOf("s1"), sections.today.map { it.id })
+    }
+
+    @Test
     fun `when every card of a day is given an outcome, the day leaves, and a list of only those has no section at all`() {
         val today = LocalDate.of(2026, 10, 17)
         val done = listOf(
