@@ -90,7 +90,7 @@ A failure that the code catches and gets over (a log line used to be printed the
 }
 ```
 
-An unexpected failure that escapes is recorded by `recordProcedureError` (tRPC) or `onRequestError` (everything else in Next.js). Do not catch it only to record it. `recordError` outside any request, or where telemetry is not set up, prints an `hcm.error` line of its own, so an error is never lost.
+An unexpected failure that escapes is recorded by `recordProcedureError` (tRPC) or `onRequestError` (everything else in Next.js). Do not catch it only to record it. The one exception is the upload route's `middleware` (and `authorizePhotoUpload`, which it calls): UploadThing answers what it throws with a 500 of its own and records nothing of it, so its checks record their failure and throw it on (`upload_sign_in_failed`, `upload_appointment_lookup_failed`). `recordError` outside any request, or where telemetry is not set up, prints an `hcm.error` line of its own, so an error is never lost.
 
 ### When to make a child span
 
@@ -626,7 +626,7 @@ What the code adds to the event for each part of the domain. Rows are sorted by 
 | `stylist.id` | string | Owners of the share (also set by `loadProfileShareContent`). Written by `findShareLink`. Also written by `authorizePhotoUpload` (Profile Shares). |
 | `upload.action_type` | string | UploadThing's `actionType` (`upload`, `failure`, `multipart-complete`, or `none`). Written by route `POST`. |
 | `upload.completed` | bool | The file arrived and the completion callback ran. Written by `onUploadComplete`. |
-| `upload.decision` | string | `authorized`, `refused`, or `failed` when the check itself failed: Clerk's sign-in check (reason `upload_sign_in_failed`, written by `middleware`) or the lookup of the Appointment (reason `upload_appointment_lookup_failed`). Written by `authorizePhotoUpload`. |
+| `upload.decision` | string | `authorized`, `refused`, or `failed` when the check itself failed: Clerk's sign-in check (reason `upload_sign_in_failed`, written by `middleware`) or the lookup of the Appointment (reason `upload_appointment_lookup_failed`). Written by `authorizePhotoUpload`, `middleware`. |
 | `upload.file_count`, `upload.total_bytes`, `upload.largest_bytes` | int | Files the app asks to upload, their total and largest size. Written by `middleware`. |
 | `upload.file_size_bytes` | int | Size of the arrived file. Written by `onUploadComplete`. |
 | `upload.file_type` | string | Type of the (first) file as the app declares it, or as the storage reports it on completion. Written by `middleware`, `onUploadComplete`. |
