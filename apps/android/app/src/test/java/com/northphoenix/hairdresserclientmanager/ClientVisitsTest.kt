@@ -263,10 +263,22 @@ class ClientVisitsTest {
     }
 
     @Test
-    fun `a primary Client missing from the Clients is still the one booked, and nobody twice`() {
-        val visit = appointment(primaryClientId = "anna", participants = listOf("bea", "bea"))
+    fun `a primary Client who is no longer one of the Clients gives way to the first of them, and nobody is booked twice`() {
+        val visit = appointment(primaryClientId = "anna", participants = listOf("bea", "cleo", "bea"))
 
-        assertEquals(Again("anna", listOf("bea"), Rebooking(LocationType.IN_SALON, null)), ClientVisits.again(visit))
+        assertEquals(Again("bea", listOf("cleo"), Rebooking(LocationType.IN_SALON, null)), ClientVisits.again(visit))
+    }
+
+    @Test
+    fun `at the home of a primary Client who is no longer one of the Clients, that address is booked, typed`() {
+        val visit = appointment(locationType = LocationType.AT_HOME, locationAddress = "1 Old St", primaryClientId = "anna", participants = listOf("bea"))
+
+        assertEquals(Again("bea", emptyList(), Rebooking(LocationType.AT_HOME, "1 Old St")), ClientVisits.again(visit))
+    }
+
+    @Test
+    fun `an Appointment without Clients books its primary Client`() {
+        assertEquals(Again("anna", emptyList(), Rebooking(LocationType.IN_SALON, null)), ClientVisits.again(appointment(participants = emptyList())))
     }
 
     @Test

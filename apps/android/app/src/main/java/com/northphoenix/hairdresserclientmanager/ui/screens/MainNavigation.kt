@@ -271,7 +271,7 @@ fun MainNavigation(viewModel: AppViewModel) {
                 onOpenClient = { navController.from(entry) { navigate(Routes.clientProfile(it)) } },
                 // Not over a form of Appointment Creation (a shared contact opens on top of whatever is open, and its
                 // Appointments open from there): «Записать снова» would open a second one.
-                onBookAgain = if (remember(entry) { navController.hasAppointmentForm() }) {
+                onBookAgain = if (remember(entry) { navController.hasAppointmentFormUnder(entry) }) {
                     null
                 } else {
                     { again ->
@@ -330,7 +330,7 @@ fun MainNavigation(viewModel: AppViewModel) {
                 onBack = { navController.from(entry) { popBackStack() } },
                 onOpenAppointment = { id -> navController.from(entry) { navigate(Routes.appointment(id)) } },
                 // Not over a form of Appointment Creation (a shared contact opens on top of whatever is open): «Записать» would open none.
-                offersToBook = remember(entry) { !navController.hasAppointmentForm() },
+                offersToBook = remember(entry) { !navController.hasAppointmentFormUnder(entry) },
                 onUnchanged = { id -> entry.savedStateHandle[Routes.UNCHANGED_CLIENT] = id },
                 // The Client Profile the editor was opened from has no Client left to show.
                 onDeleted = {
@@ -407,6 +407,14 @@ internal object BookNewClient {
 
 /** Whether a form of Appointment Creation is open, on top or under other screens. */
 private fun NavHostController.hasAppointmentForm(): Boolean = runCatching { getBackStackEntry(Routes.NEW_APPOINTMENT) }.isSuccess
+
+/**
+ * Whether a form of Appointment Creation is open under [entry]'s screen. Not one above it: while
+ * the Stylist swipes back from a form (predictive back), the screen under it is drawn before the
+ * form has left.
+ */
+private fun NavHostController.hasAppointmentFormUnder(entry: NavBackStackEntry): Boolean =
+    currentBackStack.value.takeWhile { it.id != entry.id }.any { it.destination.route == Routes.NEW_APPOINTMENT }
 
 /**
  * Navigates from [entry]'s screen only while that screen is still the one on top. Every screen
