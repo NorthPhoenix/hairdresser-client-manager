@@ -55,6 +55,8 @@ private enum class AppointmentPicker { PRIMARY, ADDITIONAL }
  * "Book again" on a Client Profile opens it with that Client as the primary Client
  * ([initialClientId]) and the place of their last visit ([initialLocationType], and
  * [initialAddress] as if the Stylist had typed it): what it opens with is not a change Back asks about.
+ * «Записать снова» on an Appointment's screen opens it the same way, from that Appointment, with its
+ * other Clients ([initialAdditionalClientIds]) as well.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -66,6 +68,7 @@ fun NewAppointmentScreen(
     initialClientId: String? = null,
     initialLocationType: LocationType? = null,
     initialAddress: String? = null,
+    initialAdditionalClientIds: List<String> = emptyList(),
 ) {
     val format = LocalTimeFormat.current
     val clientList by viewModel.clients.collectAsStateWithLifecycle()
@@ -79,7 +82,7 @@ fun NewAppointmentScreen(
 
     var primaryClientId by rememberSaveable { mutableStateOf(initialClientId) }
     var inlineClientName by rememberSaveable { mutableStateOf("") }
-    var additionalClientIds by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var additionalClientIds by rememberSaveable { mutableStateOf(initialAdditionalClientIds.filter { it != initialClientId }.distinct()) }
     var date by rememberSaveable { mutableStateOf(defaultStart.toLocalDate()) }
     var startTime by rememberSaveable { mutableStateOf(defaultStart.toLocalTime()) }
     var endTime by rememberSaveable { mutableStateOf<LocalTime?>(null) }

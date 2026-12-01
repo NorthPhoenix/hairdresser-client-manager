@@ -1,10 +1,13 @@
 package com.northphoenix.hairdresserclientmanager
 
+import com.northphoenix.hairdresserclientmanager.data.Appointment
+import com.northphoenix.hairdresserclientmanager.data.AppointmentParticipant
 import com.northphoenix.hairdresserclientmanager.data.AppointmentStatus
 import com.northphoenix.hairdresserclientmanager.data.ClientHistoryEntry
 import com.northphoenix.hairdresserclientmanager.data.ClientVisitDates
 import com.northphoenix.hairdresserclientmanager.data.LocationType
 import com.northphoenix.hairdresserclientmanager.domain.ClientVisits
+import com.northphoenix.hairdresserclientmanager.domain.ClientVisits.Again
 import com.northphoenix.hairdresserclientmanager.domain.ClientVisits.Rebooking
 import com.northphoenix.hairdresserclientmanager.domain.ClientVisits.Span
 import com.northphoenix.hairdresserclientmanager.domain.ClientVisits.SpanUnit
@@ -210,6 +213,67 @@ class ClientVisitsTest {
         assertNull(ClientVisits.rebooking(listOf(entry("canceled", "2026-10-01T18:00:00Z", AppointmentStatus.CANCELED)), "anna"))
         // An older server does not say where it was.
         assertNull(ClientVisits.rebooking(listOf(entry("old", "2026-10-01T18:00:00Z", locationType = null)), "anna"))
+    }
+
+    // --- «Записать снова» on an Appointment's screen ---
+
+    private fun appointment(
+        status: AppointmentStatus = AppointmentStatus.COMPLETED,
+        locationType: LocationType = LocationType.IN_SALON,
+        locationAddress: String = "",
+        customLocationAddress: String = "",
+        primaryClientId: String = "anna",
+        participants: List<String> = listOf("anna"),
+    ) = Appointment(
+        id = "visit",
+        primaryClientId = primaryClientId,
+        primaryClientName = "Anna",
+        participants = participants.map { AppointmentParticipant(clientId = it, name = it, isPrimary = it == primaryClientId) },
+        startsAt = "2026-10-21T15:00:00Z",
+        status = status,
+        locationType = locationType,
+        locationAddress = locationAddress,
+        customLocationAddress = customLocationAddress,
+    )
+
+    @Test
+    fun `an in-salon visit books its Client again in the salon`() {
+        assertEquals(Again("anna", emptyList(), Rebooking(LocationType.IN_SALON, null)), ClientVisits.again(appointment(locationAddress = "500 Salon Ave")))
+    }
+
+    @Test
+    fun `an at-home visit at the Client's own address is booked at the address the Client has then`() {
+        val visit = appointment(locationType = LocationType.AT_HOME, locationAddress = "1 Old St")
+
+        assertEquals(Rebooking(LocationType.AT_HOME, null), ClientVisits.again(visit).place)
+    }
+
+    @Test
+    fun `an at-home visit at a typed address books the next one there`() {
+        val visit = appointment(locationType = LocationType.AT_HOME, locationAddress = "12 Elm St", customLocationAddress = "12 Elm St")
+
+        assertEquals(Rebooking(LocationType.AT_HOME, "12 Elm St"), ClientVisits.again(visit).place)
+    }
+
+    @Test
+    fun `a group visit books the same Clients again, its primary Client first and the others in its order`() {
+        val visit = appointment(primaryClientId = "mother", participants = listOf("son", "mother", "daughter"))
+
+        assertEquals(Again("mother", listOf("son", "daughter"), Rebooking(LocationType.IN_SALON, null)), ClientVisits.again(visit))
+    }
+
+    @Test
+    fun `a primary Client missing from the Clients is still the one booked, and nobody twice`() {
+        val visit = appointment(primaryClientId = "anna", participants = listOf("bea", "bea"))
+
+        assertEquals(Again("anna", listOf("bea"), Rebooking(LocationType.IN_SALON, null)), ClientVisits.again(visit))
+    }
+
+    @Test
+    fun `whatever the visit's status, the same Clients and place are booked`() {
+        AppointmentStatus.entries.forEach { status ->
+            assertEquals(Again("anna", emptyList(), Rebooking(LocationType.IN_SALON, null)), ClientVisits.again(appointment(status = status)))
+        }
     }
 
     // --- the button's label ---

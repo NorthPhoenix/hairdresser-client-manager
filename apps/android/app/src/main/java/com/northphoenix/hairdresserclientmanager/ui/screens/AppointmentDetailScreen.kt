@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditCalendar
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -111,6 +112,7 @@ import com.northphoenix.hairdresserclientmanager.domain.AppointmentCopying
 import com.northphoenix.hairdresserclientmanager.domain.AppointmentDraft
 import com.northphoenix.hairdresserclientmanager.domain.AppointmentTotals
 import com.northphoenix.hairdresserclientmanager.domain.ClientReminder
+import com.northphoenix.hairdresserclientmanager.domain.ClientVisits
 import com.northphoenix.hairdresserclientmanager.domain.ColorFormulaOffer
 import com.northphoenix.hairdresserclientmanager.domain.MenuPicker
 import com.northphoenix.hairdresserclientmanager.domain.Money
@@ -251,6 +253,8 @@ fun AppointmentDetailScreen(
     appointmentId: String,
     onBack: () -> Unit,
     onOpenClient: (String) -> Unit,
+    /** «Записать снова»: Appointment Creation with this Appointment's Clients and place. Null: not offered. */
+    onBookAgain: ((ClientVisits.Again) -> Unit)? = null,
     justCreated: Boolean = false,
     onOpened: () -> Unit = {},
 ) {
@@ -289,7 +293,7 @@ fun AppointmentDetailScreen(
         return
     }
 
-    AppointmentDetail(viewModel, appointment, saved = shown?.saved ?: appointment, busy, saving, onBack, onOpenClient, justCreated, onOpened)
+    AppointmentDetail(viewModel, appointment, saved = shown?.saved ?: appointment, busy, saving, onBack, onOpenClient, onBookAgain, justCreated, onOpened)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -306,6 +310,7 @@ private fun AppointmentDetail(
     saving: Boolean,
     onBack: () -> Unit,
     onOpenClient: (String) -> Unit,
+    onBookAgain: ((ClientVisits.Again) -> Unit)?,
     justCreated: Boolean,
     onOpened: () -> Unit,
 ) {
@@ -482,6 +487,15 @@ private fun AppointmentDetail(
                         modifier = Modifier.fillMaxWidth(),
                         icon = Icons.Rounded.EditCalendar,
                     )
+                    // The next visit is booked at this one: the form opens with these Clients at this place, on the day and time it always starts with.
+                    onBookAgain?.let { book ->
+                        SecondaryButton(
+                            stringResource(R.string.appointment_book_again),
+                            onClick = { book(ClientVisits.again(appointment)) },
+                            modifier = Modifier.fillMaxWidth(),
+                            icon = Icons.Rounded.EventRepeat,
+                        )
+                    }
                 }
             }
 

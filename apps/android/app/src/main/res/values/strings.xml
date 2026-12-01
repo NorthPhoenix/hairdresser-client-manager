@@ -29,6 +29,7 @@
     <string name="appointment_address_label">Appointment address</string>
     <string name="appointment_address_save_to_client">Also save to the Client\'s profile</string>
     <string name="appointment_at_home">At home</string>
+    <string name="appointment_book_again">Book again</string>
     <string name="appointment_client_required">Choose a Client or create a new one.</string>
     <string name="appointment_conflict_warning">Appointment created, but it overlaps another one.</string>
     <string name="appointment_date_label">Date</string>
