@@ -224,6 +224,17 @@ class AppointmentDraftTest {
     }
 
     @Test
+    fun `the offer to save the address starts off only for an earlier visit's typed address`() {
+        // «Записать снова» at an address typed for an earlier visit: it was not saved to the Client then.
+        assertFalse(AppointmentDraft.savesAddressAtFirst(LocationType.AT_HOME, "12 Elm St"))
+        // An address the Stylist types now, at the Client's own address, in the salon, or a form opened as always.
+        assertTrue(AppointmentDraft.savesAddressAtFirst(LocationType.AT_HOME, null))
+        assertTrue(AppointmentDraft.savesAddressAtFirst(LocationType.AT_HOME, " "))
+        assertTrue(AppointmentDraft.savesAddressAtFirst(LocationType.IN_SALON, null))
+        assertTrue(AppointmentDraft.savesAddressAtFirst(null, null))
+    }
+
+    @Test
     fun `an address typed at home is offered as the address of a primary Client who has none`() {
         val typed = AppointmentDraft.ownAddress(typed = "1 Lost Lane ", primaryClientAddress = "")
 

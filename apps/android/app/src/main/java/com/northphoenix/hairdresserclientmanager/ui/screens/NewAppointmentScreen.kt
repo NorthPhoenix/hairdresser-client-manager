@@ -89,8 +89,9 @@ fun NewAppointmentScreen(
     var locationType by rememberSaveable { mutableStateOf(initialLocationType ?: LocationType.IN_SALON) }
     // What the Stylist typed into the at-home address field. Null until they type: the field then shows the primary Client's address.
     var typedAddress by rememberSaveable { mutableStateOf(initialAddress?.takeIf { initialLocationType == LocationType.AT_HOME }) }
-    // Whether that address is saved as the primary Client's too, when it is offered: on unless the Stylist turns it off.
-    var saveAddressToClient by rememberSaveable { mutableStateOf(true) }
+    // Whether that address is saved as the primary Client's too, when it is offered: on unless the Stylist turns it off,
+    // but off for an address of an earlier visit that «Записать снова» brings (see [AppointmentDraft.savesAddressAtFirst]).
+    var saveAddressToClient by rememberSaveable { mutableStateOf(AppointmentDraft.savesAddressAtFirst(initialLocationType, initialAddress)) }
     var picker by rememberSaveable { mutableStateOf<AppointmentPicker?>(null) }
     var timePicker by rememberSaveable { mutableStateOf<AppointmentTimeField?>(null) }
 

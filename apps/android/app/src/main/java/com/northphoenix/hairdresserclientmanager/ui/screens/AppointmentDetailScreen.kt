@@ -493,6 +493,8 @@ private fun AppointmentDetail(
                             stringResource(R.string.appointment_book_again),
                             onClick = { book(ClientVisits.again(appointment)) },
                             modifier = Modifier.fillMaxWidth(),
+                            // Not while a change of its Clients is on its way: the form would open with them as they were.
+                            enabled = !busy,
                             icon = Icons.Rounded.EventRepeat,
                         )
                     }
