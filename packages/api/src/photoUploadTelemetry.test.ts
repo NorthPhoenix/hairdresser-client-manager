@@ -52,4 +52,17 @@ describe("the event of an upload decision", () => {
     expect(annotated).toMatchObject({ "upload.decision": "refused", "upload.refusal_code": code });
     expect(errors).toMatchObject([{ details: { expected: true, reason, code } }]);
   });
+
+  // UploadThing answers a throw of the middleware with a 500 and records nothing of it, so the
+  // decision is the only place that can say why.
+  it("records a failure of the database with its reason, as a failure, and throws it on", async () => {
+    const failure = new Error("Can't reach database server");
+    const db = { appointment: { findFirst: vi.fn(async () => Promise.reject(failure)) } } as never;
+
+    await expect(authorizePhotoUpload(db, "clerk_1", input)).rejects.toBe(failure);
+
+    expect(annotated).toMatchObject({ "upload.decision": "failed", "appointment.id": "appointment_1", "auth.user_id": "clerk_1" });
+    expect(annotated).not.toHaveProperty("upload.refusal_code");
+    expect(errors).toEqual([{ error: failure, details: { reason: "upload_appointment_lookup_failed" } }]);
+  });
 });

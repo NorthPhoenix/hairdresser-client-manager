@@ -66,17 +66,29 @@ export async function authorizePhotoUpload(
 
   annotate({ "auth.user_id": clerkUserId });
 
-  const appointment = await db.appointment.findFirst({
-    where: {
-      id: input.appointmentId,
-      stylist: {
-        clerkId: clerkUserId
+  let appointment;
+
+  try {
+    appointment = await db.appointment.findFirst({
+      where: {
+        id: input.appointmentId,
+        stylist: {
+          clerkId: clerkUserId
+        }
+      },
+      include: {
+        participants: true
       }
-    },
-    include: {
-      participants: true
-    }
-  });
+    });
+  } catch (error) {
+    // The database failed, which is not a refusal. UploadThing answers what the upload route's
+    // middleware throws with a 500 of its own and records nothing of it, so the cause is recorded
+    // here, and the upload does not start.
+    recordError(error, { reason: "upload_appointment_lookup_failed" });
+    annotate({ "upload.decision": "failed" });
+
+    throw error;
+  }
 
   if (!appointment) {
     // Not found covers an Appointment that is another Stylist's too: the answer does not say which.

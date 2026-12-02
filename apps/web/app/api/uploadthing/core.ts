@@ -35,6 +35,7 @@ export const uploadRouter = {
         // A failure of Clerk's own (its keys), not a refused sign-in. UploadThing answers it with a
         // 500 of its own and records nothing of it.
         recordError(error, { reason: "upload_sign_in_failed" });
+        annotate({ "upload.decision": "failed" });
         throw error;
       }
 
