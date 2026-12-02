@@ -104,6 +104,15 @@ object AppointmentDraft {
         locationType == LocationType.AT_HOME && ownAddress != null && primaryClientAddress?.isBlank() == true
 
     /**
+     * Whether that offer starts switched on. Off when «Записать снова» opens the form at an address
+     * typed for an earlier visit ([initialAddress]): a primary Client still without an address was
+     * most likely not to get that one (the switch was turned off then), or it was another Client's
+     * home. On otherwise, for an address the Stylist types now.
+     */
+    fun savesAddressAtFirst(initialLocationType: LocationType?, initialAddress: String?): Boolean =
+        !(initialLocationType == LocationType.AT_HOME && !initialAddress.isNullOrBlank())
+
+    /**
      * Whether the screen of an Appointment opens with the sheet that adds Services: when the form has
      * [justCreated] it, as the form takes no Services. This goes by how the screen was opened, not by
      * the Services the Appointment has: one created at home can already have its Travel Fee. Not when
