@@ -463,5 +463,18 @@
         "A past visit given an outcome on Home (say, Completed) no longer jumps into the Today section"
       ]
     }
+  },
+  {
+    "versionCode": 34,
+    "versionName": "1.32.0",
+    "date": "2026-12-02",
+    "notes": {
+      "ru": [
+        "При переносе записи на дому через «Изменить время или место» адрес, введённый только для этой записи, больше не попадает в профиль клиента: «Также сохранить в профиль клиента» теперь сначала выключено"
+      ],
+      "en": [
+        "Moving an at-home Appointment with Change time or location no longer puts the address typed only for it into the Client's profile: Also save to the Client's profile now starts off"
+      ]
+    }
   }
 ]
