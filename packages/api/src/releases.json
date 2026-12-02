@@ -446,5 +446,22 @@
         "The Add button in the Contact Import no longer stays stuck loading when tapped while the Client list is reloading"
       ]
     }
+  },
+  {
+    "versionCode": 33,
+    "versionName": "1.31.0",
+    "date": "2026-12-02",
+    "notes": {
+      "ru": [
+        "В «Добавить услуги» одну услугу можно добавить несколько раз за один заход: на выбранной услуге появляется «+», а число в углу показывает, сколько их добавится",
+        "На экране записи есть кнопка «Записать снова»: она открывает новую запись с теми же клиентами и в том же месте",
+        "Прошедший визит, отмеченный на главном экране (например, «Завершена»), больше не перескакивает в раздел «Сегодня»"
+      ],
+      "en": [
+        "In Add Services, one Service can be added several times in one go: a picked Service shows a +, and the number on its corner says how many will be added",
+        "The Appointment screen has a Book again button that opens a new Appointment with the same Clients at the same place",
+        "A past visit given an outcome on Home (say, Completed) no longer jumps into the Today section"
+      ]
+    }
   }
 ]
