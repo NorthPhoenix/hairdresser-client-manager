@@ -54,7 +54,9 @@ internal fun EditAppointmentSheet(
     var locationType by rememberSaveable(appointment.id, appointment.locationType, appointment.customLocationAddress) { mutableStateOf(saved.locationType) }
     // What the Stylist typed into the at-home address field. Null shows the primary Client's address, as in Appointment Creation.
     var typedAddress by rememberSaveable(appointment.id, appointment.locationType, appointment.customLocationAddress) { mutableStateOf(saved.ownAddress) }
-    var saveAddressToClient by rememberSaveable(appointment.id) { mutableStateOf(true) }
+    var saveAddressToClient by rememberSaveable(appointment.id, appointment.locationType, appointment.customLocationAddress) {
+        mutableStateOf(AppointmentDraft.savesAddressAtFirst(saved))
+    }
     var picker by rememberSaveable { mutableStateOf<AppointmentTimeField?>(null) }
 
     val ownAddress = AppointmentDraft.ownAddress(typedAddress, primaryClientAddress)

@@ -113,6 +113,15 @@ object AppointmentDraft {
         !(initialLocationType == LocationType.AT_HOME && !initialAddress.isNullOrBlank())
 
     /**
+     * The same for the edit of an Appointment's time and place, which opens at the place it has
+     * ([saved]): off at the address typed for it. A primary Client who has no address did not get
+     * it when it was typed (the switch was off then), or it is another Client's home (the primary
+     * Client changed since), so a save that only moves the time must not give it to them. A
+     * Scheduled Appointment sends that address with every save (see [keepsPlace]).
+     */
+    fun savesAddressAtFirst(saved: Saved): Boolean = savesAddressAtFirst(saved.locationType, saved.ownAddress)
+
+    /**
      * Whether the screen of an Appointment opens with the sheet that adds Services: when the form has
      * [justCreated] it, as the form takes no Services. This goes by how the screen was opened, not by
      * the Services the Appointment has: one created at home can already have its Travel Fee. Not when
