@@ -306,6 +306,23 @@ class AppointmentDraftTest {
     }
 
     @Test
+    fun `the edit offers to save the address it already has switched off`() {
+        val start = "2026-10-24T10:00:00.000Z"
+        // Typed when it was booked, for a primary Client who has no address: the switch was off then.
+        val custom = AppointmentDraft.saved(appointment(start, locationType = LocationType.AT_HOME, customLocationAddress = alice), utc)
+
+        // A Scheduled Appointment sends that address with a save of the time alone, so the edit offers to save it...
+        assertFalse(AppointmentDraft.keepsPlace(custom, LocationType.AT_HOME, typed = custom.ownAddress))
+        assertTrue(AppointmentDraft.offersSavingAddress(LocationType.AT_HOME, AppointmentDraft.ownAddress(custom.ownAddress, ""), primaryClientAddress = ""))
+        // ...switched off, so that moving the time does not give the address to the Client.
+        assertFalse(AppointmentDraft.savesAddressAtFirst(custom))
+
+        // At the primary Client's address or in the salon: an address the Stylist types in the edit is offered switched on.
+        assertTrue(AppointmentDraft.savesAddressAtFirst(AppointmentDraft.saved(appointment(start, locationType = LocationType.AT_HOME), utc)))
+        assertTrue(AppointmentDraft.savesAddressAtFirst(AppointmentDraft.saved(appointment(start), utc)))
+    }
+
+    @Test
     fun `an Appointment with an outcome keeps its place until the Stylist changes it in the form`() {
         val start = "2026-10-24T10:00:00.000Z"
         val outcomes = AppointmentStatus.entries - AppointmentStatus.SCHEDULED
