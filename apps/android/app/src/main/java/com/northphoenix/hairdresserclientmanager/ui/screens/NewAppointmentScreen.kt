@@ -55,6 +55,8 @@ private enum class AppointmentPicker { PRIMARY, ADDITIONAL }
  * "Book again" on a Client Profile opens it with that Client as the primary Client
  * ([initialClientId]) and the place of their last visit ([initialLocationType], and
  * [initialAddress] as if the Stylist had typed it): what it opens with is not a change Back asks about.
+ * «Записать снова» on an Appointment's screen opens it the same way, from that Appointment, with its
+ * other Clients ([initialAdditionalClientIds]) as well.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -66,6 +68,7 @@ fun NewAppointmentScreen(
     initialClientId: String? = null,
     initialLocationType: LocationType? = null,
     initialAddress: String? = null,
+    initialAdditionalClientIds: List<String> = emptyList(),
 ) {
     val format = LocalTimeFormat.current
     val clientList by viewModel.clients.collectAsStateWithLifecycle()
@@ -79,15 +82,16 @@ fun NewAppointmentScreen(
 
     var primaryClientId by rememberSaveable { mutableStateOf(initialClientId) }
     var inlineClientName by rememberSaveable { mutableStateOf("") }
-    var additionalClientIds by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var additionalClientIds by rememberSaveable { mutableStateOf(initialAdditionalClientIds.filter { it != initialClientId }.distinct()) }
     var date by rememberSaveable { mutableStateOf(defaultStart.toLocalDate()) }
     var startTime by rememberSaveable { mutableStateOf(defaultStart.toLocalTime()) }
     var endTime by rememberSaveable { mutableStateOf<LocalTime?>(null) }
     var locationType by rememberSaveable { mutableStateOf(initialLocationType ?: LocationType.IN_SALON) }
     // What the Stylist typed into the at-home address field. Null until they type: the field then shows the primary Client's address.
     var typedAddress by rememberSaveable { mutableStateOf(initialAddress?.takeIf { initialLocationType == LocationType.AT_HOME }) }
-    // Whether that address is saved as the primary Client's too, when it is offered: on unless the Stylist turns it off.
-    var saveAddressToClient by rememberSaveable { mutableStateOf(true) }
+    // Whether that address is saved as the primary Client's too, when it is offered: on unless the Stylist turns it off,
+    // but off for an address of an earlier visit that «Записать снова» brings (see [AppointmentDraft.savesAddressAtFirst]).
+    var saveAddressToClient by rememberSaveable { mutableStateOf(AppointmentDraft.savesAddressAtFirst(initialLocationType, initialAddress)) }
     var picker by rememberSaveable { mutableStateOf<AppointmentPicker?>(null) }
     var timePicker by rememberSaveable { mutableStateOf<AppointmentTimeField?>(null) }
 

@@ -1,5 +1,6 @@
 package com.northphoenix.hairdresserclientmanager.domain
 
+import com.northphoenix.hairdresserclientmanager.data.Appointment
 import com.northphoenix.hairdresserclientmanager.data.AppointmentStatus
 import com.northphoenix.hairdresserclientmanager.data.ClientHistoryEntry
 import com.northphoenix.hairdresserclientmanager.data.ClientVisitDates
@@ -98,6 +99,37 @@ object ClientVisits {
                 },
             )
         }
+    }
+
+    /**
+     * What «Записать снова» on an Appointment's screen opens Appointment Creation with: the same
+     * Clients, the one it goes by as the primary Client (its primary Client, or the first of its
+     * Clients when that one is no longer among them, see `AppointmentClients.leadName`) and the
+     * others in the order the Appointment lists them, at the same place, as [rebooking] goes by a
+     * last visit: in the salon, at the address the Stylist typed for it, or at the address the
+     * primary Client has now when it was at theirs (null). Whatever its status: the next visit is
+     * booked at the one going on, and a Client who did not come or canceled is booked again from
+     * the visit that did not take place.
+     */
+    data class Again(val primaryClientId: String, val additionalClientIds: List<String>, val place: Rebooking)
+
+    fun again(appointment: Appointment): Again {
+        val clients = appointment.participants
+        val primaryClientId = (clients.firstOrNull { it.isPrimary } ?: clients.firstOrNull())?.clientId ?: appointment.primaryClientId
+
+        return Again(
+            primaryClientId = primaryClientId,
+            additionalClientIds = clients.map { it.clientId }.filter { it != primaryClientId }.distinct(),
+            place = when (appointment.locationType) {
+                LocationType.IN_SALON -> Rebooking(LocationType.IN_SALON, null)
+                // At the address of a primary Client who is no longer one of its Clients, the address is typed (as [rebooking] does).
+                LocationType.AT_HOME -> Rebooking(
+                    LocationType.AT_HOME,
+                    appointment.customLocationAddress.takeIf { it.isNotBlank() }
+                        ?: appointment.locationAddress.takeIf { it.isNotBlank() && primaryClientId != appointment.primaryClientId },
+                )
+            },
+        )
     }
 
     /**

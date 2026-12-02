@@ -24,6 +24,25 @@ object HomeOutcomes {
     fun needsOutcome(appointment: Appointment, now: Instant): Boolean =
         appointment.status == AppointmentStatus.SCHEDULED && !Instant.parse(appointment.startsAt).isAfter(now)
 
+    /** The two lists of the Home View: past Appointments that need an outcome, and today's. */
+    data class Sections(val unresolved: List<Appointment>, val today: List<Appointment>)
+
+    /**
+     * [list], the Home View's Appointments, as its two sections on [today] in [zone], each in the
+     * order of the list. One that starts on an earlier day is unresolved while it is Scheduled, and
+     * one of [today] is today's, whatever its status. Any other is in neither: the server's list has
+     * it no more (a past one given an outcome, one just moved to a later day), and until that list is
+     * read again it is not shown among today's, where it would read as a visit of today.
+     */
+    fun sections(list: List<Appointment>, today: LocalDate, zone: ZoneId): Sections {
+        val day = { appointment: Appointment -> Instant.parse(appointment.startsAt).atZone(zone).toLocalDate() }
+
+        return Sections(
+            unresolved = list.filter { it.status == AppointmentStatus.SCHEDULED && day(it).isBefore(today) },
+            today = list.filter { day(it) == today },
+        )
+    }
+
     /** The unresolved Appointments of one day, in the order the list has them. */
     data class UnresolvedDay(val day: LocalDate, val appointments: List<Appointment>) {
         /** Whether the day gets a row that completes all of them: with one there is nothing to save. */

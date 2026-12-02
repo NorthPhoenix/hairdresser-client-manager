@@ -55,7 +55,9 @@ import com.northphoenix.hairdresserclientmanager.domain.TextLimits
 import com.northphoenix.hairdresserclientmanager.state.LoadState
 import com.northphoenix.hairdresserclientmanager.ui.components.ActionChip
 import com.northphoenix.hairdresserclientmanager.ui.components.AmountField
+import com.northphoenix.hairdresserclientmanager.ui.components.ChipFlow
 import com.northphoenix.hairdresserclientmanager.ui.components.ChoiceChip
+import com.northphoenix.hairdresserclientmanager.ui.components.CountChip
 import com.northphoenix.hairdresserclientmanager.ui.components.Hairline
 import com.northphoenix.hairdresserclientmanager.ui.components.HcmTallBottomSheet
 import com.northphoenix.hairdresserclientmanager.ui.components.HcmTextField
@@ -69,10 +71,12 @@ import com.northphoenix.hairdresserclientmanager.ui.components.rememberRequestKe
  * Add Services: Services from the Service Menu, several at once, or one custom Service.
  *
  * The menu is searched, its most used items are offered first, and its groups are folded until
- * one is opened (see [MenuPicker]). Chips are picked and unpicked by a tap, and the button under
- * the list adds the picked ones at their default prices, in the order they were picked, in one
- * request ([onAddFromMenu]). "Custom service" opens the form of an ad hoc Service ([onAddCustom]),
- * which is all the sheet has when the menu is empty.
+ * one is opened (see [MenuPicker]). Chips are picked and unpicked by a tap, a picked chip's "+"
+ * picks its item once more (one more Service of it, such as a second child's haircut under one
+ * Client), and the button under the list adds the picked ones at their default prices, in the
+ * order they were picked, in one request ([onAddFromMenu]), at most [ServicePicks.LIMIT] at once.
+ * "Custom service" opens the form of an ad hoc Service ([onAddCustom]), which is all the sheet has
+ * when the menu is empty.
  *
  * Who the Services are for is picked above both, under "For whom": one chip per Client of the
  * Appointment, [initialClientId] or else the primary Client picked when the sheet opens, and a
@@ -128,6 +132,7 @@ internal fun AddServiceSheet(
     val people = appointment.participants.sortedByDescending { it.isPrimary }
     val toAdd = ServicePicks.toAdd(picks, menu, people.map { it.clientId })
     val pickedCount = toAdd.sumOf { it.items.size }
+    val hasRoom = ServicePicks.hasRoom(toAdd)
     // The family of the people, to add with one tap. The one being added is shown as picked meanwhile.
     val family = remember(people, clients) { Families.suggestions(people.map { it.clientId }, clients) }
         .filterNot { pending != null && it.id == pickedClientId }
@@ -243,7 +248,8 @@ internal fun AddServiceSheet(
                 menuLoad = menuLoad,
                 onRetry = onRetry,
                 pickedIds = picks[pickingFor].orEmpty(),
-                onToggle = { id -> picks = ServicePicks.toggle(picks, menu, pickingFor, id) },
+                onToggle = { id -> picks = ServicePicks.tap(picks, menu, pickingFor, id, people.map { it.clientId }) },
+                onMore = { id: String -> picks = ServicePicks.oneMore(picks, menu, pickingFor, id) }.takeIf { hasRoom },
             )
             TextAction(
                 stringResource(R.string.custom_service),
@@ -300,9 +306,15 @@ private val PicksSaver = Saver<Map<String, List<String>>, HashMap<String, ArrayL
 )
 
 /** The Service Menu to pick from: search, the most used items, and the groups. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MenuChoices(menu: List<ServiceMenuItem>, menuLoad: LoadState, onRetry: () -> Unit, pickedIds: List<String>, onToggle: (String) -> Unit) {
+private fun MenuChoices(
+    menu: List<ServiceMenuItem>,
+    menuLoad: LoadState,
+    onRetry: () -> Unit,
+    pickedIds: List<String>,
+    onToggle: (String) -> Unit,
+    onMore: ((String) -> Unit)?,
+) {
     var query by rememberSaveable { mutableStateOf("") }
     // The groups the Stylist has opened, by their key. Every group is folded when the sheet opens.
     var openGroups by rememberSaveable { mutableStateOf(emptyList<String>()) }
@@ -326,12 +338,20 @@ private fun MenuChoices(menu: List<ServiceMenuItem>, menuLoad: LoadState, onRetr
 
     @Composable
     fun ItemChip(item: ServiceMenuItem, label: String) {
-        ChoiceChip(
-            // The price stays with its dot when a long name takes the chip onto more lines.
-            label + " · " + Money.formatShort(item.defaultPriceCents),
-            selected = item.id in pickedIds,
-            wraps = true,
+        val times = ServicePicks.timesOf(pickedIds, item.id)
+
+        CountChip(
+            label,
+            Money.formatShort(item.defaultPriceCents),
+            count = times,
             onClick = { onToggle(item.id) },
+            onMore = onMore?.let { more -> { more(item.id) } },
+            // By the whole name: inside a group the chip shows only what parts it from the others.
+            moreDescription = stringResource(R.string.service_pick_one_more, item.name),
+            lessDescription = stringResource(R.string.service_pick_one_less),
+            countDescription = stringResource(R.string.service_picked_count, times),
+            // The Travel Fee is picked once per Client: it comes with the place, not by the dozen.
+            repeatable = !item.travelFee,
         )
     }
 
@@ -352,7 +372,7 @@ private fun MenuChoices(menu: List<ServiceMenuItem>, menuLoad: LoadState, onRetr
     if (!searching && frequent.isNotEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.service_group_frequent), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ChipFlow {
                 // Out of their groups, so by their full names.
                 frequent.forEach { ItemChip(it, it.name) }
             }
@@ -362,7 +382,7 @@ private fun MenuChoices(menu: List<ServiceMenuItem>, menuLoad: LoadState, onRetr
     when {
         found.isEmpty -> InlineEmpty(stringResource(R.string.service_search_empty, query.trim()))
         // A menu without groups is one list of chips.
-        !whole.hasGroups -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        !whole.hasGroups -> ChipFlow {
             found.ungrouped.forEach { ItemChip(it, it.name) }
         }
         else -> Column {
@@ -398,7 +418,6 @@ private fun MenuChoices(menu: List<ServiceMenuItem>, menuLoad: LoadState, onRetr
 }
 
 /** A group of the menu: its name and price range on a header that opens and folds it, and its chips while it is open. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GroupSection(name: String, range: String, open: Boolean, onToggle: () -> Unit, chips: @Composable () -> Unit) {
     val state = stringResource(if (open) R.string.service_group_expanded else R.string.service_group_collapsed)
@@ -422,12 +441,7 @@ private fun GroupSection(name: String, range: String, open: Boolean, onToggle: (
             Text(range, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         AnimatedVisibility(open) {
-            FlowRow(
-                Modifier.fillMaxWidth().padding(bottom = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                content = { chips() },
-            )
+            ChipFlow(Modifier.fillMaxWidth().padding(bottom = 14.dp), content = chips)
         }
         Hairline()
     }

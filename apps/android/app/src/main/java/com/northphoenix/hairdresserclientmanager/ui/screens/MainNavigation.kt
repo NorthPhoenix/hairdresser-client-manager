@@ -81,7 +81,7 @@ private object Routes {
     const val RELEASES = "releases"
     const val CALENDAR_INTEGRATION = "calendar-integration"
     const val APPOINTMENT = "appointment/{id}"
-    const val NEW_APPOINTMENT = "appointment-new?date={date}&client={client}&place={place}&address={address}"
+    const val NEW_APPOINTMENT = "appointment-new?date={date}&client={client}&others={others}&place={place}&address={address}"
 
     /**
      * The Client editor: a new Client without an id, an existing one with it. A new Client can open
@@ -96,16 +96,29 @@ private object Routes {
      */
     const val UNCHANGED_CLIENT = "unchangedClient"
 
+    /** Between the ids of [newAppointment]'s other Clients, which never hold one. */
+    const val OTHERS_SEPARATOR = ","
+
     /** The Client Profile, read-only, with the way to the editor. */
     const val CLIENT_PROFILE = "client-profile/{id}"
 
     fun appointment(id: String) = "appointment/$id"
 
-    /** [clientId], [place] and [address] are what "Book again" on a Client Profile opens the form with. */
-    fun newAppointment(date: LocalDate?, clientId: String? = null, place: LocationType? = null, address: String? = null): String {
+    /**
+     * [clientId], [place] and [address] are what "Book again" on a Client Profile opens the form
+     * with; on an Appointment's screen, [others] too: the Appointment's other Clients.
+     */
+    fun newAppointment(
+        date: LocalDate?,
+        clientId: String? = null,
+        place: LocationType? = null,
+        address: String? = null,
+        others: List<String> = emptyList(),
+    ): String {
         val arguments = listOfNotNull(
             date?.let { "date=$it" },
             clientId?.let { "client=" + Uri.encode(it) },
+            others.takeIf { it.isNotEmpty() }?.let { ids -> "others=" + ids.joinToString(OTHERS_SEPARATOR) { Uri.encode(it) } },
             place?.let { "place=" + it.name },
             address?.let { "address=" + Uri.encode(it) },
         )
@@ -256,13 +269,24 @@ fun MainNavigation(viewModel: AppViewModel) {
                 appointmentId = entry.arguments?.getString("id").orEmpty(),
                 onBack = { navController.from(entry) { popBackStack() } },
                 onOpenClient = { navController.from(entry) { navigate(Routes.clientProfile(it)) } },
+                // Not over a form of Appointment Creation (a shared contact opens on top of whatever is open, and its
+                // Appointments open from there): «Записать снова» would open a second one.
+                onBookAgain = if (remember(entry) { navController.hasAppointmentFormUnderTop() }) {
+                    null
+                } else {
+                    { again ->
+                        navController.from(entry) {
+                            navigate(Routes.newAppointment(null, again.primaryClientId, again.place.locationType, again.place.address, again.additionalClientIds))
+                        }
+                    }
+                },
                 justCreated = justCreated,
                 onOpened = { entry.savedStateHandle[Routes.ADD_SERVICES] = false },
             )
         }
         composable(
             Routes.NEW_APPOINTMENT,
-            arguments = listOf("date", "client", "place", "address").map { name ->
+            arguments = listOf("date", "client", "others", "place", "address").map { name ->
                 navArgument(name) { type = NavType.StringType; nullable = true; defaultValue = null }
             },
         ) { entry ->
@@ -270,6 +294,7 @@ fun MainNavigation(viewModel: AppViewModel) {
                 viewModel = viewModel,
                 initialDate = entry.arguments?.getString("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
                 initialClientId = entry.arguments?.getString("client"),
+                initialAdditionalClientIds = entry.arguments?.getString("others")?.split(Routes.OTHERS_SEPARATOR)?.filter { it.isNotBlank() }.orEmpty(),
                 initialLocationType = entry.arguments?.getString("place")?.let { place -> LocationType.entries.firstOrNull { it.name == place } },
                 initialAddress = entry.arguments?.getString("address"),
                 onBack = { navController.from(entry) { popBackStack() } },
@@ -305,7 +330,7 @@ fun MainNavigation(viewModel: AppViewModel) {
                 onBack = { navController.from(entry) { popBackStack() } },
                 onOpenAppointment = { id -> navController.from(entry) { navigate(Routes.appointment(id)) } },
                 // Not over a form of Appointment Creation (a shared contact opens on top of whatever is open): «Записать» would open none.
-                offersToBook = remember(entry) { !navController.hasAppointmentForm() },
+                offersToBook = remember(entry) { !navController.hasAppointmentFormUnderTop() },
                 onUnchanged = { id -> entry.savedStateHandle[Routes.UNCHANGED_CLIENT] = id },
                 // The Client Profile the editor was opened from has no Client left to show.
                 onDeleted = {
@@ -382,6 +407,15 @@ internal object BookNewClient {
 
 /** Whether a form of Appointment Creation is open, on top or under other screens. */
 private fun NavHostController.hasAppointmentForm(): Boolean = runCatching { getBackStackEntry(Routes.NEW_APPOINTMENT) }.isSuccess
+
+/**
+ * Whether a form of Appointment Creation is open under the screen being drawn, not on top: while
+ * the Stylist swipes back from a form (predictive back), the screen under it is drawn before the
+ * form has left. A screen is drawn only on top or right under the top, so a form that is not on top
+ * is under it.
+ */
+private fun NavHostController.hasAppointmentFormUnderTop(): Boolean =
+    runCatching { getBackStackEntry(Routes.NEW_APPOINTMENT) }.getOrNull()?.let { it != currentBackStackEntry } ?: false
 
 /**
  * Navigates from [entry]'s screen only while that screen is still the one on top. Every screen

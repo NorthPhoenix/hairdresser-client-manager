@@ -46,7 +46,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.northphoenix.hairdresserclientmanager.R
 import com.northphoenix.hairdresserclientmanager.data.Appointment
-import com.northphoenix.hairdresserclientmanager.data.AppointmentStatus
 import com.northphoenix.hairdresserclientmanager.domain.AppUpdates
 import com.northphoenix.hairdresserclientmanager.domain.BatchReminders
 import com.northphoenix.hairdresserclientmanager.domain.ClientReminder
@@ -90,11 +89,8 @@ fun TodayScreen(viewModel: AppViewModel, onOpenAppointment: (String) -> Unit, on
     val today by viewModel.today.collectAsStateWithLifecycle()
     // A card of today offers its outcomes from its start time on.
     val now by rememberNow()
-    val (unresolved, todays) = remember(appointments, today, format) {
-        appointments.partition {
-            it.status == AppointmentStatus.SCHEDULED && format.zoned(it.startsAt).toLocalDate().isBefore(today)
-        }
-    }
+    // A past card given an outcome leaves at once, as the list read after the change will have it.
+    val (unresolved, todays) = remember(appointments, today, format) { HomeOutcomes.sections(appointments, today, format.zone) }
     // Tomorrow's Scheduled Appointments, in the Stylist's timezone. A day that has not loaded, or failed, has no section.
     val tomorrowRead by viewModel.tomorrow.collectAsStateWithLifecycle()
     val tomorrows = remember(tomorrowRead.data) { HomeTomorrow.scheduled(tomorrowRead.data.orEmpty()) }
@@ -140,7 +136,7 @@ fun TodayScreen(viewModel: AppViewModel, onOpenAppointment: (String) -> Unit, on
 
             when (val state = load) {
                 is LoadState.Failed -> item { LoadFailed(state.message, onRetry = viewModel::retryLoad) }
-                LoadState.Loaded -> if (appointments.isEmpty()) {
+                LoadState.Loaded -> if (unresolved.isEmpty() && todays.isEmpty()) {
                     item {
                         EmptyState(Icons.Rounded.EventAvailable, stringResource(R.string.appointments_empty_title), body = stringResource(R.string.home_empty_body))
                     }

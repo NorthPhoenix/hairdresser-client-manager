@@ -122,8 +122,25 @@ object MenuPicker {
     fun picked(menu: List<ServiceMenuItem>, pickedIds: List<String>): List<ServiceMenuItem> =
         pickedIds.mapNotNull { id -> menu.firstOrNull { it.id == id } }
 
-    /** [pickedIds] after a tap on the chip of [id]: picked when it was not, no longer picked when it was. */
-    fun toggle(pickedIds: List<String>, id: String): List<String> = if (id in pickedIds) pickedIds - id else pickedIds + id
+    /**
+     * [pickedIds] after a tap on the chip of [id]: picked when it was not; when it was, picked once
+     * less, so a chip picked once is no longer picked.
+     */
+    fun toggle(pickedIds: List<String>, id: String): List<String> {
+        val last = pickedIds.lastIndexOf(id)
+
+        return if (last < 0) pickedIds + id else pickedIds.filterIndexed { index, _ -> index != last }
+    }
+
+    /**
+     * [pickedIds] with [id] picked once more, right after the times it is already picked (or last,
+     * when it is not), so the Services of one item are added side by side.
+     */
+    fun oneMore(pickedIds: List<String>, id: String): List<String> {
+        val at = pickedIds.lastIndexOf(id) + 1
+
+        return if (at == 0) pickedIds + id else pickedIds.take(at) + id + pickedIds.drop(at)
+    }
 
     // Characters that part a group's name from what follows it: "Стрижка, мужская", "Стрижка – детская".
     private const val SEPARATORS = ",.;:-–—·/|"
