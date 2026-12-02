@@ -4,21 +4,48 @@ import com.northphoenix.hairdresserclientmanager.data.ServiceMenuItem
 
 /**
  * What the add-service sheet has picked from the Service Menu, per person: the ids of the items
- * ticked for each Client, by their id, in the order they were tapped.
+ * ticked for each Client, by their id, in the order they were tapped. One item can be ticked more
+ * than once for the same person, such as two children's haircuts under one Client: each time is
+ * one more Service of it.
  *
  * Each person keeps their own ticks: the chip under "For whom" only decides whose ticks are shown
  * and changed, so switching it never moves or loses any. The sheet adds the ticks of everyone at
  * once ([toAdd]).
  */
 object ServicePicks {
-    /** [picks] with [itemId] ticked or unticked for [clientId]; the ticks of the others stay. An item that left [menu] is not picked any more. */
-    fun toggle(picks: Map<String, List<String>>, menu: List<ServiceMenuItem>, clientId: String, itemId: String): Map<String, List<String>> {
-        val ticked = MenuPicker.toggle(picks[clientId].orEmpty().filter { picked -> menu.any { it.id == picked } }, itemId)
+    /**
+     * The most Services one add takes, for everyone together: the server refuses more ("Too many
+     * Services at once").
+     */
+    const val LIMIT = 100
 
-        return if (ticked.isEmpty()) picks - clientId else picks + (clientId to ticked)
-    }
+    /**
+     * [picks] after a tap on the chip of [itemId] for [clientId]: ticked when it was not, ticked
+     * once less when it was (see [MenuPicker.toggle]); the ticks of the others stay. An item that
+     * left [menu] is not picked any more.
+     */
+    fun toggle(picks: Map<String, List<String>>, menu: List<ServiceMenuItem>, clientId: String, itemId: String): Map<String, List<String>> =
+        change(picks, menu, clientId) { MenuPicker.toggle(it, itemId) }
 
-    /** The items ticked for [clientId], in the order they were tapped, of those still in [menu]. */
+    /**
+     * [picks] after a tap on the chip of [itemId] for [clientId], as [toggle], except that an item
+     * not ticked yet is not ticked while the picks of the people of [clientOrder] have no [hasRoom]
+     * for one more Service.
+     */
+    fun tap(picks: Map<String, List<String>>, menu: List<ServiceMenuItem>, clientId: String, itemId: String, clientOrder: List<String>): Map<String, List<String>> =
+        if (itemId in picks[clientId].orEmpty() || hasRoom(toAdd(picks, menu, clientOrder))) toggle(picks, menu, clientId, itemId) else picks
+
+    /** [picks] with [itemId] ticked once more for [clientId], beside the times it is ticked already (see [MenuPicker.oneMore]). */
+    fun oneMore(picks: Map<String, List<String>>, menu: List<ServiceMenuItem>, clientId: String, itemId: String): Map<String, List<String>> =
+        change(picks, menu, clientId) { MenuPicker.oneMore(it, itemId) }
+
+    /** How many times [itemId] is ticked in [pickedIds]. */
+    fun timesOf(pickedIds: List<String>, itemId: String): Int = pickedIds.count { it == itemId }
+
+    /** Whether one more tick still fits in one add: the Services of [toAdd] are fewer than [LIMIT]. */
+    fun hasRoom(toAdd: List<ForClient>): Boolean = toAdd.sumOf { it.items.size } < LIMIT
+
+    /** The items ticked for [clientId], in the order they were tapped, each as many times as it is ticked, of those still in [menu]. */
     fun of(picks: Map<String, List<String>>, menu: List<ServiceMenuItem>, clientId: String): List<ServiceMenuItem> =
         MenuPicker.picked(menu, picks[clientId].orEmpty())
 
@@ -32,4 +59,10 @@ object ServicePicks {
 
     /** The Services to add for one Client. */
     data class ForClient(val clientId: String, val items: List<ServiceMenuItem>)
+
+    private fun change(picks: Map<String, List<String>>, menu: List<ServiceMenuItem>, clientId: String, how: (List<String>) -> List<String>): Map<String, List<String>> {
+        val ticked = how(picks[clientId].orEmpty().filter { picked -> menu.any { it.id == picked } })
+
+        return if (ticked.isEmpty()) picks - clientId else picks + (clientId to ticked)
+    }
 }
