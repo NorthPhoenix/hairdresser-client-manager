@@ -22,6 +22,12 @@ internal object ServiceReplacement {
     /** What the server answers to the delete of a Service it does not have (`appointment.deleteService`). */
     const val SERVICE_NOT_FOUND = "Appointment Service not found."
 
+    /**
+     * What it answers when the Service was there when the delete looked it up and gone when it
+     * deleted it: deleted meanwhile, such as by an earlier try still running (the API's P2025).
+     */
+    const val RECORD_GONE = "This record no longer exists."
+
     /** What came of a replacement whose picks were added. */
     sealed interface Result {
         /** The Service is gone: the picks are in its place. */
@@ -68,6 +74,6 @@ internal object ServiceReplacement {
             error.toApiException().takeUnless(::isGone)
         }
 
-    /** The server's own "no such Service": only that one, not a "not found" of anything else on the way. */
-    fun isGone(error: ApiException): Boolean = error.isNotFound && error.message == SERVICE_NOT_FOUND
+    /** The server's own "no such Service" to a delete: only that, not a "not found" of anything else on the way. */
+    fun isGone(error: ApiException): Boolean = error.isNotFound && (error.message == SERVICE_NOT_FOUND || error.message == RECORD_GONE)
 }

@@ -75,6 +75,16 @@ class ServiceReplacementTest {
     }
 
     @Test
+    fun `a second delete that the first overtakes counts as deleted`() = runTest {
+        val noReply = ApiException("No reply from the server.", code = ApiException.NO_REPLY)
+        var deletes = 0
+
+        val result = replace(delete = { if (deletes++ == 0) throw noReply else throw ApiException(ServiceReplacement.RECORD_GONE, code = "NOT_FOUND") })
+
+        assertEquals(ServiceReplacement.Result.Replaced, result)
+    }
+
+    @Test
     fun `a delete with no reply twice leaves the Service as far as the app knows`() = runTest {
         val noReply = ApiException("No reply from the server.", code = ApiException.NO_REPLY)
 
@@ -91,6 +101,8 @@ class ServiceReplacementTest {
     @Test
     fun `only the server's own no such Service counts as gone`() = runTest {
         assertTrue(ServiceReplacement.isGone(gone()))
+        // Deleted between the delete's lookup and the delete itself, such as by a try still running.
+        assertTrue(ServiceReplacement.isGone(ApiException(ServiceReplacement.RECORD_GONE, code = "NOT_FOUND")))
         assertFalse(ServiceReplacement.isGone(ApiException("Appointment not found.", code = "NOT_FOUND")))
         assertFalse(ServiceReplacement.isGone(ApiException(ServiceReplacement.SERVICE_NOT_FOUND, code = "BAD_REQUEST")))
 
