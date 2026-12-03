@@ -2208,6 +2208,43 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
         }
 
     /**
+     * Replaces the Service [serviceId] with the Services of [picks], as [addMenuServices] adds them
+     * (under the sheet's own [requestKey]), and then deletes it (see [ServiceReplacement]). Waited
+     * for, as an add is: the Services come from the server. When the delete fails after the add,
+     * the failure is reported and the Appointment is read again, so it shows both.
+     */
+    fun replaceService(appointmentId: String, serviceId: String, picks: List<Pair<String, List<String>>>, requestKey: String, onSuccess: () -> Unit) {
+        var added = false
+        val touched = {
+            readChanges.changed(appointmentId)
+            serviceMenuReads.changed()
+        }
+
+        actions.run(
+            key = "addService:$appointmentId",
+            change = {
+                marking(touched) {
+                    ServiceReplacement.replace(
+                        add = { api.addMenuServices(appointmentId, picks, requestKey) },
+                        onAdded = {
+                            added = true
+                            // Saved from here on: no answer from before is shown again, also if the delete fails.
+                            touched()
+                        },
+                        delete = { api.deleteService(serviceId) },
+                    )
+                }
+            },
+            reload = { together({ reloadAppointmentAndLists(appointmentId) }, ::loadServiceMenu) },
+            savedInPart = { added },
+            onSaved = {
+                notify(R.string.appointment_service_replaced, isError = false)
+                onSuccess()
+            },
+        )
+    }
+
+    /**
      * Saves an edit of a Service: its name, its price and its note, all three as the form has
      * them, and the variant it is switched to, if any (see [ServiceEdit]). Its Client, its Color
      * Formulas and its place among the Services stay. A switch changes which items the Stylist uses

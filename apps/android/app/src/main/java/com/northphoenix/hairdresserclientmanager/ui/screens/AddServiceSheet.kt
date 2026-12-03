@@ -43,6 +43,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.northphoenix.hairdresserclientmanager.R
 import com.northphoenix.hairdresserclientmanager.data.Appointment
+import com.northphoenix.hairdresserclientmanager.data.AppointmentService
 import com.northphoenix.hairdresserclientmanager.data.ClientProfile
 import com.northphoenix.hairdresserclientmanager.data.ServiceMenuItem
 import com.northphoenix.hairdresserclientmanager.domain.Amount
@@ -88,6 +89,10 @@ import com.northphoenix.hairdresserclientmanager.ui.components.rememberRequestKe
  * Each person has their own picks from the menu (see [ServicePicks]): the chip picked shows and
  * changes that person's, a chip with picks shows how many, and switching chips keeps them all.
  * The button adds the picks of everyone at once, per person in the order of the chips.
+ *
+ * With [replacing] the picks take that Service's place ("Replace…" in the question before a
+ * Service is deleted): they are for its Client, so "For whom" names the Service instead, and
+ * the button replaces it with them. Only from the menu: there is no custom Service then.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -106,6 +111,7 @@ internal fun AddServiceSheet(
     onAddCustom: (clientId: String, name: String, priceCents: Long, note: String?) -> Unit,
     onAddPerson: (clientId: String, onAdded: () -> Unit) -> Unit,
     onCreatePerson: (name: String, requestKey: String, onAdded: (clientId: String) -> Unit) -> Unit,
+    replacing: AppointmentService? = null,
 ) {
     // The Client picked here, if any. They can have been removed from the Appointment while the sheet is open.
     var pickedClientId by rememberSaveable { mutableStateOf(initialClientId) }
@@ -116,7 +122,7 @@ internal fun AddServiceSheet(
     val pending = addedName?.takeIf { busy && pickedClientId != null && !AppointmentClients.isIn(appointment, pickedClientId!!) }
     var customOpen by rememberSaveable { mutableStateOf(false) }
     // A menu that has loaded empty has nothing to pick from: the custom form is all there is.
-    val custom = customOpen || menuLoad == LoadState.Loaded && menu.isEmpty()
+    val custom = replacing == null && (customOpen || menuLoad == LoadState.Loaded && menu.isEmpty())
 
     // The custom form keeps what is typed into it while the Stylist goes back to the menu and returns.
     var name by rememberSaveable { mutableStateOf("") }
@@ -138,7 +144,13 @@ internal fun AddServiceSheet(
         .filterNot { pending != null && it.id == pickedClientId }
 
     HcmTallBottomSheet(
-        title = stringResource(if (custom) R.string.add_appointment_service else R.string.add_services_title),
+        title = stringResource(
+            when {
+                replacing != null -> R.string.replace_appointment_service_title
+                custom -> R.string.add_appointment_service
+                else -> R.string.add_services_title
+            },
+        ),
         onDismiss = onDismiss,
         fillHeight = !custom,
         bottomBar = {
@@ -163,7 +175,7 @@ internal fun AddServiceSheet(
                     if (pickedCount == 0) {
                         stringResource(R.string.add_services_pick)
                     } else {
-                        pluralStringResource(R.plurals.add_services_count, pickedCount, pickedCount) + " · " +
+                        pluralStringResource(if (replacing != null) R.plurals.replace_services_count else R.plurals.add_services_count, pickedCount, pickedCount) + " · " +
                             Money.formatShort(toAdd.sumOf { person -> person.items.sumOf { it.defaultPriceCents } })
                     },
                     onClick = { onAddFromMenu(toAdd.map { person -> person.clientId to person.items.map { it.id } }) },
@@ -174,7 +186,16 @@ internal fun AddServiceSheet(
             }
         },
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (replacing != null) {
+            // What the picks take the place of, and for whom when the Appointment has several Clients.
+            val forWhom = people.firstOrNull { it.clientId == replacing.clientId }?.name.takeIf { people.size > 1 }
+
+            Text(
+                stringResource(R.string.replace_appointment_service_instead, listOfNotNull(replacing.name, Money.formatShort(replacing.priceCents), forWhom).joinToString(" · ")),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.service_for_whom), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 people.forEach { participant ->
@@ -251,12 +272,14 @@ internal fun AddServiceSheet(
                 onToggle = { id -> picks = ServicePicks.tap(picks, menu, pickingFor, id, people.map { it.clientId }) },
                 onMore = { id: String -> picks = ServicePicks.oneMore(picks, menu, pickingFor, id) }.takeIf { hasRoom },
             )
-            TextAction(
-                stringResource(R.string.custom_service),
-                onClick = { customOpen = true },
-                icon = Icons.Rounded.EditNote,
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-            )
+            if (replacing == null) {
+                TextAction(
+                    stringResource(R.string.custom_service),
+                    onClick = { customOpen = true },
+                    icon = Icons.Rounded.EditNote,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                )
+            }
         }
     }
 

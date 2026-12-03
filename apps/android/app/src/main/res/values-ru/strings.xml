@@ -82,6 +82,7 @@
     <string name="appointment_service_saved">Услуга добавлена.</string>
     <string name="appointment_service_total">Сумма услуг</string>
     <string name="appointment_service_updated">Услуга сохранена.</string>
+    <string name="appointment_service_replaced">Услуга заменена.</string>
     <string name="appointment_service_variant_label">Вариант</string>
     <string name="appointment_services_added">Добавлено услуг: %1$d.</string>
     <string name="appointment_services_title">Услуги</string>
@@ -267,6 +268,9 @@
     <string name="remove_appointment_photo">Удалить фото</string>
     <string name="remove_appointment_photo_confirm_body">Это фото будет удалено из записи.</string>
     <string name="remove_client_confirm">Убрать</string>
+    <string name="replace_appointment_service">Заменить…</string>
+    <string name="replace_appointment_service_instead">Вместо: %1$s</string>
+    <string name="replace_appointment_service_title">Заменить услугу</string>
     <string name="remove_client_confirm_body">%1$s больше не будет в этой записи.</string>
     <string name="remove_client_from_appointment">Убрать из записи</string>
     <string name="remove_primary_client_confirm_body">%1$s больше не будет в этой записи. Основным станет другой её клиент.</string>
@@ -429,6 +433,12 @@
         <item quantity="few">Добавить %d услуги</item>
         <item quantity="many">Добавить %d услуг</item>
         <item quantity="other">Добавить %d услуги</item>
+    </plurals>
+    <plurals name="replace_services_count">
+        <item quantity="one">Заменить на %d услугу</item>
+        <item quantity="few">Заменить на %d услуги</item>
+        <item quantity="many">Заменить на %d услуг</item>
+        <item quantity="other">Заменить на %d услуги</item>
     </plurals>
     <plurals name="appointment_photos_not_saved">
         <item quantity="one">%d фото не сохранилось.</item>

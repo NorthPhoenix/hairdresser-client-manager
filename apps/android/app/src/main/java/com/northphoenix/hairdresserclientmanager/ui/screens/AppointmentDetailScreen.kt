@@ -185,6 +185,9 @@ internal sealed interface DetailSheet {
     /** [clientId] is the Client the Services are for when the sheet opens; null for the primary Client. */
     data class AddService(val clientId: String? = null) : DetailSheet
 
+    /** Add Services that take the place of the Service [serviceId], for its Client ("Replace…" in the question before it is deleted). */
+    data class ReplaceService(val serviceId: String) : DetailSheet
+
     data object CopyServices : DetailSheet
 
     /** Edit Appointment: the day, the times and the place. */
@@ -212,6 +215,7 @@ internal sealed interface DetailSheet {
                     null -> emptyList()
                     AddClient -> listOf("addClient")
                     is AddService -> listOfNotNull("addService", sheet.clientId)
+                    is ReplaceService -> listOf("replaceService", sheet.serviceId)
                     CopyServices -> listOf("copyServices")
                     Edit -> listOf("edit")
                     is Service -> listOf("service", sheet.serviceId)
@@ -227,6 +231,7 @@ internal sealed interface DetailSheet {
                 when (saved.firstOrNull()) {
                     "addClient" -> AddClient
                     "addService" -> AddService(id)
+                    "replaceService" -> id?.let(::ReplaceService)
                     "copyServices" -> CopyServices
                     "edit" -> Edit
                     "service" -> id?.let(::Service)
@@ -806,6 +811,37 @@ private fun AppointmentDetail(
                 onCreatePerson = { name, requestKey, onAdded -> viewModel.addNewParticipant(appointment.id, name, requestKey, onAdded) },
             )
         }
+        is DetailSheet.ReplaceService -> {
+            val service = appointment.services.firstOrNull { it.id == current.serviceId }
+
+            if (service == null) {
+                sheet = null
+            } else {
+                // One key for the Services this sheet is opened to put in the Service's place: a second try adds nothing more.
+                val requestKey = rememberRequestKey(appointment.id, service.id, "replace")
+
+                AddServiceSheet(
+                    appointment = appointment,
+                    initialClientId = service.clientId,
+                    menu = serviceMenu,
+                    menuLoad = serviceMenuLoad,
+                    onRetry = viewModel::retryLoad,
+                    clients = clients,
+                    clientsLoad = clientsLoad,
+                    busy = busy,
+                    onDismiss = { sheet = null },
+                    onMissingName = {},
+                    onAddFromMenu = { picks ->
+                        viewModel.replaceService(appointment.id, service.id, picks, requestKey) { sheet = null }
+                    },
+                    // Not offered while replacing: the picks are for the Service's own Client, from the menu.
+                    onAddCustom = { _, _, _, _ -> },
+                    onAddPerson = { _, _ -> },
+                    onCreatePerson = { _, _, _ -> },
+                    replacing = service,
+                )
+            }
+        }
         DetailSheet.CopyServices -> {
             // One key for the copy this sheet is opened for, so that it is made once however often it is sent.
             val requestKey = rememberRequestKey(appointment.id)
@@ -1002,6 +1038,13 @@ private fun AppointmentDetail(
                 viewModel.deleteService(appointment.id, service.id)
             },
             onDismiss = { deletingServiceId = null },
+            // A Service is mostly deleted to add another in its place: that is one step from here,
+            // with what is picked from the menu. Nothing changes until the picks are added.
+            otherText = stringResource(R.string.replace_appointment_service).takeIf { serviceMenu.isNotEmpty() },
+            onOther = {
+                deletingServiceId = null
+                sheet = DetailSheet.ReplaceService(service.id)
+            },
         )
     }
 }
