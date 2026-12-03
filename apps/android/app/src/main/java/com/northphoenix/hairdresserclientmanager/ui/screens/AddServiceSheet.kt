@@ -115,7 +115,9 @@ internal fun AddServiceSheet(
 ) {
     // The Client picked here, if any. They can have been removed from the Appointment while the sheet is open.
     var pickedClientId by rememberSaveable { mutableStateOf(initialClientId) }
-    val clientId = AppointmentClients.serviceClientId(appointment, pickedClientId)
+    // While replacing, always the replaced Service's Client: it is one of the Appointment's (see ServiceReplacement.offered),
+    // also after a Client Merge elsewhere has moved the Service to the Client kept.
+    val clientId = replacing?.clientId ?: AppointmentClients.serviceClientId(appointment, pickedClientId)
     var personOpen by rememberSaveable { mutableStateOf(false) }
     // The person just added, until the Appointment read again lists them. Only while that is under way.
     var addedName by rememberSaveable { mutableStateOf<String?>(null) }

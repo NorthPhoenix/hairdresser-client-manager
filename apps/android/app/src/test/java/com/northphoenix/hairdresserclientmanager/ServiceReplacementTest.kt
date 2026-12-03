@@ -75,6 +75,15 @@ class ServiceReplacementTest {
     }
 
     @Test
+    fun `a delete with no reply and then a refusal leaves the Service, for the refusal's reason`() = runTest {
+        val noReply = ApiException("No reply from the server.", code = ApiException.NO_REPLY)
+        val refused = ApiException("Internal server error.", code = "INTERNAL_SERVER_ERROR")
+        var deletes = 0
+
+        assertEquals(ServiceReplacement.Result.Kept(refused), replace(delete = { throw if (deletes++ == 0) noReply else refused }))
+    }
+
+    @Test
     fun `a second delete that the first overtakes counts as deleted`() = runTest {
         val noReply = ApiException("No reply from the server.", code = ApiException.NO_REPLY)
         var deletes = 0
