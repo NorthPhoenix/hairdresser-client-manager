@@ -569,6 +569,31 @@ describe("Appointment Copying and the Travel Fee", () => {
     expect(rows.services).toHaveLength(servicesBefore);
   });
 
+  it("names in a group source only the Clients who had more than the Travel Fee", async () => {
+    const { caller, rows } = createDay();
+
+    // Anna and Bob at home together: Anna had a Cut, Bob only the fee.
+    rows.appointments.push({ id: "anna_bob_home", stylistId: "stylist_1", status: "completed", startsAt: at("12:15"), clientIds: ["anna", "bob"] });
+    rows.services.push(
+      { id: "pair_trip", appointmentId: "anna_bob_home", clientId: "bob", menuItemId: "menu_trip", name: "Trip", priceCents: 2000, note: "", createdAt: at("12:15") },
+      { id: "pair_cut", appointmentId: "anna_bob_home", clientId: "anna", menuItemId: null, name: "Pair Cut", priceCents: 5000, note: "", createdAt: at("12:16") }
+    );
+    rows.appointments.push({ id: "target_pair", stylistId: "stylist_1", status: "scheduled", startsAt: at("14:00"), clientIds: ["bob", "anna"] });
+
+    const [newest] = await caller.appointment.completedSources({ targetAppointmentId: "target_pair" });
+
+    expect(newest).toMatchObject({ id: "anna_bob_home", copyableServiceCount: 1, copyableServiceIds: ["pair_cut"], copyableClientIds: ["anna"] });
+    // Bob alone: that visit had nothing for him but the fee, so his last source is older.
+    expect((await caller.appointment.completedSources({ targetAppointmentId: "target_bob" })).map((source) => source.id)).toEqual([
+      "bob_1127",
+      "anna_bob_1019"
+    ]);
+
+    const copied = await caller.appointment.copyServices({ targetAppointmentId: "target_pair" });
+
+    expect(copied.services.map((service) => service.name)).toEqual(["Pair Cut"]);
+  });
+
   it("copies a Service of an item that is not the Travel Fee now like any other", async () => {
     const { caller, rows } = createDay();
 

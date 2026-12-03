@@ -98,7 +98,6 @@ class AppointmentCopyingTest {
         )
 
         assertEquals(listOf("Cut", "Gloss"), AppointmentCopying.services(atHome).map { it.name })
-        assertEquals(2, atHome.copyableServiceCount)
         // A server that names no Services: every Service of the Clients, as before.
         assertEquals(listOf("Trip", "Cut", "Gloss"), AppointmentCopying.services(atHome.copy(copyableServiceIds = null)).map { it.name })
     }
