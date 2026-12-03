@@ -889,7 +889,8 @@ class ApiClientTest {
             """{"result":{"data":[{"id":"src","primaryClientId":"bob","primaryClientName":"Bob Baker","participants":[""" +
                 """{"clientId":"bob","name":"Bob Baker","isPrimary":true},{"clientId":"anna","name":"Anna Avery"}],"services":[""" +
                 """{"id":"s1","clientId":"anna","name":"Anna Color","priceCents":12050},{"id":"s2","clientId":"bob","name":"Bob Fade","priceCents":4000}],""" +
-                """"startsAt":"2026-10-10T15:19:00.000Z","status":"completed","locationType":"inSalon","copyableServiceCount":1,"copyableClientIds":["anna"]}]}}""",
+                """"startsAt":"2026-10-10T15:19:00.000Z","status":"completed","locationType":"inSalon","copyableServiceCount":1,"copyableClientIds":["anna"],""" +
+                """"copyableServiceIds":["s1"]}]}}""",
         )
 
         val sources = api.completedSources("target-1")
@@ -899,6 +900,7 @@ class ApiClientTest {
         assertEquals("""{"targetAppointmentId":"target-1"}""", request.url.queryParameter("input"))
         assertEquals(1, sources.single().copyableServiceCount)
         assertEquals(listOf("anna"), sources.single().copyableClientIds)
+        assertEquals(listOf("s1"), sources.single().copyableServiceIds)
     }
 
     @Test

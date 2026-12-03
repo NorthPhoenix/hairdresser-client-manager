@@ -266,6 +266,7 @@ describe("the wide event of the appointment router", () => {
       "appointment.copy_source_age_days": 42,
       "appointment_service.copied_count": 1,
       "appointment_service.copied_minor": 9000,
+      "appointment_service.skipped_travel_fee_count": 0,
       "color_formula.copied_count": 1,
       "appointment.service_total_before_minor": 0,
       "appointment.service_total_change_minor": 9000

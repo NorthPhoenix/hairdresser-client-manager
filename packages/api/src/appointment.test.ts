@@ -1670,6 +1670,10 @@ describe("appointment router", () => {
     const appointmentServiceCreate = vi.fn();
     const caller = appRouter.createCaller(
       createContext({
+        // No Travel Fee item: appointmentCopying.test.ts covers copying with one.
+        serviceMenuItem: {
+          findFirst: vi.fn().mockResolvedValue(null)
+        },
         stylist: {
           findUnique: vi.fn().mockResolvedValue(stylist)
         },
@@ -1794,6 +1798,10 @@ describe("appointment router", () => {
     const appointmentServiceCreate = vi.fn();
     const caller = appRouter.createCaller(
       createContext({
+        // No Travel Fee item: appointmentCopying.test.ts covers copying with one.
+        serviceMenuItem: {
+          findFirst: vi.fn().mockResolvedValue(null)
+        },
         stylist: {
           findUnique: vi.fn().mockResolvedValue(stylist)
         },
@@ -1851,6 +1859,10 @@ describe("appointment router", () => {
     const appointmentServiceCreate = vi.fn();
     const caller = appRouter.createCaller(
       createContext({
+        // No Travel Fee item: appointmentCopying.test.ts covers copying with one.
+        serviceMenuItem: {
+          findFirst: vi.fn().mockResolvedValue(null)
+        },
         stylist: {
           findUnique: vi.fn().mockResolvedValue(stylist)
         },
@@ -3135,6 +3147,10 @@ describe("appointment router", () => {
       .mockResolvedValueOnce(source(maxAmountCents - 6000));
     const caller = appRouter.createCaller(
       createContext({
+        // No Travel Fee item: appointmentCopying.test.ts covers copying with one.
+        serviceMenuItem: {
+          findFirst: vi.fn().mockResolvedValue(null)
+        },
         stylist: {
           findUnique: vi.fn().mockResolvedValue(stylist)
         },

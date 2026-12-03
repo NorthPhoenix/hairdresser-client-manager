@@ -18,7 +18,7 @@ import {
   textLimits
 } from "../input";
 import { isStoredFileUrl, markFilesUnused } from "../photoStorage";
-import { addTravelFee, noTravelFeeChange, removeTravelFee, type TravelFeeChange } from "../travelFee";
+import { addTravelFee, findTravelFeeItem, noTravelFeeChange, removeTravelFee, type TravelFeeChange } from "../travelFee";
 import { createTRPCRouter, stylistProcedure, stylistTransactionProcedure } from "../trpc";
 
 // What the procedures below tell the request's wide event (docs/observability.md): the ids of the
@@ -315,21 +315,30 @@ type AttachedClients = {
 };
 
 // Appointment Copying applies to the Clients attached to both Appointments: what a copy adds to
-// the target is their Services in the source. An Appointment has nothing to copy into itself.
-function getServicesToCopy<Service extends { clientId: string }>(
+// the target is their Services in the source, except those started from the Travel Fee item
+// ([travelFeeItemId], null while no item is marked): the target's own place decides its fee, and
+// one booked at home has had its own since then. An Appointment has nothing to copy into itself.
+function getServicesToCopy<Service extends { clientId: string; menuItemId: string | null }>(
   source: AttachedClients & { services: Service[] },
-  target: AttachedClients
+  target: AttachedClients,
+  travelFeeItemId: string | null
 ) {
   const sourceClientIds = new Set(source.participants.map((participant) => participant.clientId));
   const sharedClientIds = new Set(
     target.participants.map((participant) => participant.clientId).filter((clientId) => sourceClientIds.has(clientId))
   );
 
-  return source.id === target.id ? [] : source.services.filter((service) => sharedClientIds.has(service.clientId));
+  return source.id === target.id
+    ? []
+    : source.services.filter((service) => sharedClientIds.has(service.clientId) && !isTravelFeeService(service, travelFeeItemId));
+}
+
+function isTravelFeeService(service: { menuItemId: string | null }, travelFeeItemId: string | null) {
+  return travelFeeItemId !== null && service.menuItemId === travelFeeItemId;
 }
 
 // The Stylist's Completed Appointments that getServicesToCopy finds something in for this target.
-function getCopySourceFilter(stylistId: string, target: AttachedClients): Prisma.AppointmentWhereInput {
+function getCopySourceFilter(stylistId: string, target: AttachedClients, travelFeeItemId: string | null): Prisma.AppointmentWhereInput {
   return {
     stylistId,
     status: "completed",
@@ -344,7 +353,9 @@ function getCopySourceFilter(stylistId: string, target: AttachedClients): Prisma
       },
       services: {
         some: {
-          clientId
+          clientId,
+          // Not only the Travel Fee. A Service added ad hoc has no item, and `not` alone would leave it out.
+          ...(travelFeeItemId === null ? {} : { OR: [{ menuItemId: null }, { menuItemId: { not: travelFeeItemId } }] })
         }
       }
     }))
@@ -909,9 +920,10 @@ export const appointmentRouter = createTRPCRouter({
       throw refusal("NOT_FOUND", "Target Appointment not found.", "copy_target_not_found");
     }
 
+    const travelFeeItemId = targetAppointment ? ((await findTravelFeeItem(ctx.db, ctx.stylist.id))?.id ?? null) : null;
     const appointments = await ctx.db.appointment.findMany({
       where: targetAppointment
-        ? getCopySourceFilter(ctx.stylist.id, targetAppointment)
+        ? getCopySourceFilter(ctx.stylist.id, targetAppointment, travelFeeItemId)
         : {
             stylistId: ctx.stylist.id,
             status: "completed"
@@ -965,12 +977,13 @@ export const appointmentRouter = createTRPCRouter({
         return output;
       }
 
-      const servicesToCopy = getServicesToCopy(appointment, targetAppointment);
+      const servicesToCopy = getServicesToCopy(appointment, targetAppointment, travelFeeItemId);
 
       return {
         ...output,
         // What a copy from this Appointment into the target adds, and for which of its Clients.
         copyableServiceCount: servicesToCopy.length,
+        copyableServiceIds: inAddedOrder(servicesToCopy).map((service) => service.id),
         copyableClientIds: output.participants
           .map((participant) => participant.clientId)
           .filter((clientId) => servicesToCopy.some((service) => service.clientId === clientId))
@@ -2341,6 +2354,7 @@ export const appointmentRouter = createTRPCRouter({
       };
     }
 
+    const travelFeeItemId = (await findTravelFeeItem(ctx.db, ctx.stylist.id))?.id ?? null;
     // Without a named source: the last completed Appointment that has something to copy.
     const sourceAppointment = await ctx.db.appointment.findFirst({
       where: input.sourceAppointmentId
@@ -2348,7 +2362,7 @@ export const appointmentRouter = createTRPCRouter({
             id: input.sourceAppointmentId,
             stylistId: ctx.stylist.id
           }
-        : getCopySourceFilter(ctx.stylist.id, targetAppointment),
+        : getCopySourceFilter(ctx.stylist.id, targetAppointment, travelFeeItemId),
       include: {
         participants: true,
         services: {
@@ -2378,7 +2392,9 @@ export const appointmentRouter = createTRPCRouter({
       throw refusal("NOT_FOUND", "Source Appointment is no longer Completed.", "copy_source_not_completed");
     }
 
-    const servicesToCopy = inAddedOrder(getServicesToCopy(sourceAppointment, targetAppointment));
+    const servicesToCopy = inAddedOrder(getServicesToCopy(sourceAppointment, targetAppointment, travelFeeItemId));
+    // For the event only: what the copy left to the target's own place.
+    const skippedTravelFeeCount = getServicesToCopy(sourceAppointment, targetAppointment, null).length - servicesToCopy.length;
     const copiedCents = servicesToCopy.reduce((total, service) => total + service.priceCents, 0);
     // For the event only, so it reads nothing that could be missing.
     const copiedFormulaCount = servicesToCopy.reduce((count, service) => count + (service.colorFormulas?.length ?? 0), 0);
@@ -2387,6 +2403,7 @@ export const appointmentRouter = createTRPCRouter({
       "appointment_service.copied_count": servicesToCopy.length,
       "appointment_service.copied_minor": copiedCents,
       "appointment_service.copied_client_count": new Set(servicesToCopy.map((service) => service.clientId)).size,
+      "appointment_service.skipped_travel_fee_count": skippedTravelFeeCount,
       "color_formula.copied_count": copiedFormulaCount
     }));
 
