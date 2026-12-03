@@ -90,9 +90,10 @@ import com.northphoenix.hairdresserclientmanager.ui.components.rememberRequestKe
  * changes that person's, a chip with picks shows how many, and switching chips keeps them all.
  * The button adds the picks of everyone at once, per person in the order of the chips.
  *
- * With [replacing] the picks take that Service's place ("Replace…" in the question before a
- * Service is deleted): they are for its Client, so "For whom" names the Service instead, and
- * the button replaces it with them. Only from the menu: there is no custom Service then.
+ * With [replacing] the picks replace that Service ("Replace…" in the question before a Service
+ * is deleted): they are for its Client, so "For whom" names the Service instead, and the button
+ * adds them, after the Client's other Services, and deletes it. Only from the menu: there is no
+ * custom Service then.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

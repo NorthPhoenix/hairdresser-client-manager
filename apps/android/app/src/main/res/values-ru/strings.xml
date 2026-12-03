@@ -273,7 +273,7 @@
     <string name="remove_client_from_appointment">Убрать из записи</string>
     <string name="replace_appointment_service">Заменить…</string>
     <string name="replace_appointment_service_instead">Вместо: %1$s</string>
-    <string name="replace_appointment_service_loses">Удалятся с услугой: %1$s</string>
+    <string name="replace_appointment_service_loses">Будет удалено вместе с услугой: %1$s</string>
     <string name="replace_appointment_service_loses_formulas">формулы окрашивания</string>
     <string name="replace_appointment_service_loses_note">заметка</string>
     <string name="replace_appointment_service_title">Заменить услугу</string>

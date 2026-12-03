@@ -94,6 +94,14 @@ class ServiceReplacementTest {
     }
 
     @Test
+    fun `a delete that was never sent is not sent again`() = runTest {
+        val offline = ApiException("No connection.", code = "NETWORK", isNetwork = true)
+
+        assertEquals(ServiceReplacement.Result.Kept(offline), replace(delete = { throw offline }))
+        assertEquals(listOf("add", "added", "delete"), steps)
+    }
+
+    @Test
     fun `a delete with no reply twice leaves the Service as far as the app knows`() = runTest {
         val noReply = ApiException("No reply from the server.", code = ApiException.NO_REPLY)
 
