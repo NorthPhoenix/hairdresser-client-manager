@@ -83,6 +83,7 @@
     <string name="appointment_service_saved">Service added.</string>
     <string name="appointment_service_total">Services total</string>
     <string name="appointment_service_updated">Service saved.</string>
+    <string name="appointment_service_replace_kept">The new Services were added, but the Service “%1$s” could not be deleted. Check the Appointment and delete it by hand if it is still there.</string>
     <string name="appointment_service_replaced">Service replaced.</string>
     <string name="appointment_service_variant_label">Variant</string>
     <string name="appointment_services_added">Services added: %1$d.</string>

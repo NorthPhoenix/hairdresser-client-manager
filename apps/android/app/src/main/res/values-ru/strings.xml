@@ -82,6 +82,7 @@
     <string name="appointment_service_saved">Услуга добавлена.</string>
     <string name="appointment_service_total">Сумма услуг</string>
     <string name="appointment_service_updated">Услуга сохранена.</string>
+    <string name="appointment_service_replace_kept">Новые услуги добавлены, а услугу «%1$s» удалить не удалось. Проверьте запись: лишнюю услугу удалите вручную.</string>
     <string name="appointment_service_replaced">Услуга заменена.</string>
     <string name="appointment_service_variant_label">Вариант</string>
     <string name="appointment_services_added">Добавлено услуг: %1$d.</string>

@@ -130,6 +130,7 @@ import com.northphoenix.hairdresserclientmanager.state.AppViewModel
 import com.northphoenix.hairdresserclientmanager.state.LoadState
 import com.northphoenix.hairdresserclientmanager.state.PhotoUpload
 import com.northphoenix.hairdresserclientmanager.state.Read
+import com.northphoenix.hairdresserclientmanager.state.ServiceReplacement
 import com.northphoenix.hairdresserclientmanager.state.UploadState
 import com.northphoenix.hairdresserclientmanager.ui.LocalTimeFormat
 import com.northphoenix.hairdresserclientmanager.ui.composeClientReminder
@@ -814,7 +815,8 @@ private fun AppointmentDetail(
         is DetailSheet.ReplaceService -> {
             val service = appointment.services.firstOrNull { it.id == current.serviceId }
 
-            if (service == null) {
+            // Also when the Service's Client has left the Appointment, or the menu has turned out empty: there is nothing to replace it with then.
+            if (service == null || !ServiceReplacement.offered(appointment, service, menuHasItems = serviceMenuLoad != LoadState.Loaded || serviceMenu.isNotEmpty())) {
                 sheet = null
             } else {
                 // One key for the Services this sheet is opened to put in the Service's place: a second try adds nothing more.
@@ -832,7 +834,7 @@ private fun AppointmentDetail(
                     onDismiss = { sheet = null },
                     onMissingName = {},
                     onAddFromMenu = { picks ->
-                        viewModel.replaceService(appointment.id, service.id, picks, requestKey) { sheet = null }
+                        viewModel.replaceService(appointment.id, service.id, service.name, picks, requestKey) { sheet = null }
                     },
                     // Not offered while replacing: the picks are for the Service's own Client, from the menu.
                     onAddCustom = { _, _, _, _ -> },
@@ -1040,7 +1042,7 @@ private fun AppointmentDetail(
             onDismiss = { deletingServiceId = null },
             // A Service is mostly deleted to add another in its place: that is one step from here,
             // with what is picked from the menu. Nothing changes until the picks are added.
-            otherText = stringResource(R.string.replace_appointment_service).takeIf { serviceMenu.isNotEmpty() },
+            otherText = stringResource(R.string.replace_appointment_service).takeIf { ServiceReplacement.offered(appointment, service, menuHasItems = serviceMenu.isNotEmpty()) },
             onOther = {
                 deletingServiceId = null
                 sheet = DetailSheet.ReplaceService(service.id)

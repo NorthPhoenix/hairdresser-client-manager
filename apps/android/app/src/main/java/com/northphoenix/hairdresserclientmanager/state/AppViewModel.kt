@@ -2210,11 +2210,19 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
     /**
      * Replaces the Service [serviceId] with the Services of [picks], as [addMenuServices] adds them
      * (under the sheet's own [requestKey]), and then deletes it (see [ServiceReplacement]). Waited
-     * for, as an add is: the Services come from the server. When the delete fails after the add,
-     * the failure is reported and the Appointment is read again, so it shows both.
+     * for, as an add is: the Services come from the server. A failed add is reported as any failed
+     * change and leaves the sheet open for another try. When the delete fails after the add, the
+     * change is saved all the same: the sheet closes, the Appointment is read again, and the
+     * Stylist is told that [serviceName] may still be in it, to delete by hand.
      */
-    fun replaceService(appointmentId: String, serviceId: String, picks: List<Pair<String, List<String>>>, requestKey: String, onSuccess: () -> Unit) {
-        var added = false
+    fun replaceService(
+        appointmentId: String,
+        serviceId: String,
+        serviceName: String,
+        picks: List<Pair<String, List<String>>>,
+        requestKey: String,
+        onSuccess: () -> Unit,
+    ) {
         val touched = {
             readChanges.changed(appointmentId)
             serviceMenuReads.changed()
@@ -2226,19 +2234,18 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
                 marking(touched) {
                     ServiceReplacement.replace(
                         add = { api.addMenuServices(appointmentId, picks, requestKey) },
-                        onAdded = {
-                            added = true
-                            // Saved from here on: no answer from before is shown again, also if the delete fails.
-                            touched()
-                        },
+                        // Saved from here on: no answer from before is shown again, also if the delete fails.
+                        onAdded = touched,
                         delete = { api.deleteService(serviceId) },
                     )
                 }
             },
             reload = { together({ reloadAppointmentAndLists(appointmentId) }, ::loadServiceMenu) },
-            savedInPart = { added },
-            onSaved = {
-                notify(R.string.appointment_service_replaced, isError = false)
+            onSaved = { result ->
+                when (result) {
+                    ServiceReplacement.Result.Replaced -> notify(R.string.appointment_service_replaced, isError = false)
+                    is ServiceReplacement.Result.Kept -> notify(R.string.appointment_service_replace_kept, isError = true, serviceName)
+                }
                 onSuccess()
             },
         )
