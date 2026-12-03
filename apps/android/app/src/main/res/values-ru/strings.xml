@@ -82,7 +82,7 @@
     <string name="appointment_service_saved">Услуга добавлена.</string>
     <string name="appointment_service_total">Сумма услуг</string>
     <string name="appointment_service_updated">Услуга сохранена.</string>
-    <string name="appointment_service_replace_kept">Новые услуги добавлены, а услугу «%1$s» удалить не удалось. Проверьте запись: лишнюю услугу удалите вручную.</string>
+    <string name="appointment_service_replace_kept">Замена добавлена, а «%1$s» удалить не удалось. Если эта услуга ещё в записи, удалите вручную.</string>
     <string name="appointment_service_replaced">Услуга заменена.</string>
     <string name="appointment_service_variant_label">Вариант</string>
     <string name="appointment_services_added">Добавлено услуг: %1$d.</string>
@@ -271,6 +271,9 @@
     <string name="remove_client_confirm">Убрать</string>
     <string name="replace_appointment_service">Заменить…</string>
     <string name="replace_appointment_service_instead">Вместо: %1$s</string>
+    <string name="replace_appointment_service_loses">Удалятся с услугой: %1$s</string>
+    <string name="replace_appointment_service_loses_formulas">формулы окрашивания</string>
+    <string name="replace_appointment_service_loses_note">заметка</string>
     <string name="replace_appointment_service_title">Заменить услугу</string>
     <string name="remove_client_confirm_body">%1$s больше не будет в этой записи.</string>
     <string name="remove_client_from_appointment">Убрать из записи</string>

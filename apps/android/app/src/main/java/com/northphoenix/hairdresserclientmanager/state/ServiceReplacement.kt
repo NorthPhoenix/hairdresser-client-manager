@@ -44,21 +44,29 @@ internal object ServiceReplacement {
      * Runs [add], then [onAdded] (the add is saved from there on), then [delete]. A failure of
      * [add] is thrown before anything else runs. A failure of [delete] is not thrown, since the
      * add is saved: it comes back as [Result.Kept], unless it says the Service is gone already.
+     * A delete whose reply never came is sent once more: it may have been saved, and then the
+     * second one finds the Service gone.
      */
     suspend fun replace(add: suspend () -> Unit, onAdded: () -> Unit, delete: suspend () -> Unit): Result {
         add()
         onAdded()
-        return try {
+
+        val first = deleteFailure(delete) ?: return Result.Replaced
+        val failure = if (first.outcomeUnknown) deleteFailure(delete) ?: return Result.Replaced else first
+
+        return Result.Kept(failure)
+    }
+
+    /** What failed the delete, or null when the Service is gone: deleted now, or before. */
+    private suspend fun deleteFailure(delete: suspend () -> Unit): ApiException? =
+        try {
             delete()
-            Result.Replaced
+            null
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            val failure = error.toApiException()
-
-            if (isGone(failure)) Result.Replaced else Result.Kept(failure)
+            error.toApiException().takeUnless(::isGone)
         }
-    }
 
     /** The server's own "no such Service": only that one, not a "not found" of anything else on the way. */
     fun isGone(error: ApiException): Boolean = error.isNotFound && error.message == SERVICE_NOT_FOUND

@@ -83,7 +83,7 @@
     <string name="appointment_service_saved">Service added.</string>
     <string name="appointment_service_total">Services total</string>
     <string name="appointment_service_updated">Service saved.</string>
-    <string name="appointment_service_replace_kept">The new Services were added, but the Service “%1$s” could not be deleted. Check the Appointment and delete it by hand if it is still there.</string>
+    <string name="appointment_service_replace_kept">The replacement was added, but “%1$s” could not be deleted. If it is still in the Appointment, delete it by hand.</string>
     <string name="appointment_service_replaced">Service replaced.</string>
     <string name="appointment_service_variant_label">Variant</string>
     <string name="appointment_services_added">Services added: %1$d.</string>
@@ -274,6 +274,9 @@
     <string name="remove_client_confirm">Remove</string>
     <string name="replace_appointment_service">Replace…</string>
     <string name="replace_appointment_service_instead">Instead of: %1$s</string>
+    <string name="replace_appointment_service_loses">Deleted with it: %1$s</string>
+    <string name="replace_appointment_service_loses_formulas">Color Formulas</string>
+    <string name="replace_appointment_service_loses_note">its note</string>
     <string name="replace_appointment_service_title">Replace Service</string>
     <string name="remove_client_confirm_body">%1$s will no longer be in this Appointment.</string>
     <string name="remove_client_from_appointment">Remove from Appointment</string>

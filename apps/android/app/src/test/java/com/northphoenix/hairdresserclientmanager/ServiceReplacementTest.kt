@@ -58,10 +58,28 @@ class ServiceReplacementTest {
 
     @Test
     fun `a delete that fails after the add leaves the Service, with the add saved`() = runTest {
+        val refused = ApiException("Internal server error.", code = "INTERNAL_SERVER_ERROR")
+
+        assertEquals(ServiceReplacement.Result.Kept(refused), replace(delete = { throw refused }))
+        assertEquals(listOf("add", "added", "delete"), steps)
+    }
+
+    @Test
+    fun `a delete whose reply never came is sent once more`() = runTest {
+        val noReply = ApiException("No reply from the server.", code = ApiException.NO_REPLY)
+        var deletes = 0
+
+        // The first one was saved: the second finds the Service gone.
+        assertEquals(ServiceReplacement.Result.Replaced, replace(delete = { if (deletes++ == 0) throw noReply else throw gone() }))
+        assertEquals(listOf("add", "added", "delete", "delete"), steps)
+    }
+
+    @Test
+    fun `a delete with no reply twice leaves the Service as far as the app knows`() = runTest {
         val noReply = ApiException("No reply from the server.", code = ApiException.NO_REPLY)
 
         assertEquals(ServiceReplacement.Result.Kept(noReply), replace(delete = { throw noReply }))
-        assertEquals(listOf("add", "added", "delete"), steps)
+        assertEquals(listOf("add", "added", "delete", "delete"), steps)
     }
 
     @Test

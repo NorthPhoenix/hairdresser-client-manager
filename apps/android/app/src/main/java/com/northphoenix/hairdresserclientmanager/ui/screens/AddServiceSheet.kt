@@ -195,6 +195,19 @@ internal fun AddServiceSheet(
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // What is deleted with it, as with a delete: the new Services start without either.
+            val goes = listOfNotNull(
+                stringResource(R.string.replace_appointment_service_loses_formulas).takeIf { replacing.colorFormulas.isNotEmpty() },
+                stringResource(R.string.replace_appointment_service_loses_note).takeIf { replacing.note.isNotBlank() },
+            )
+
+            if (goes.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.replace_appointment_service_loses, goes.joinToString(", ")),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.service_for_whom), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
