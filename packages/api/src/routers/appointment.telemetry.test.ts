@@ -266,9 +266,49 @@ describe("the wide event of the appointment router", () => {
       "appointment.copy_source_age_days": 42,
       "appointment_service.copied_count": 1,
       "appointment_service.copied_minor": 9000,
+      "appointment_service.skipped_travel_fee_count": 0,
       "color_formula.copied_count": 1,
       "appointment.service_total_before_minor": 0,
       "appointment.service_total_change_minor": 9000
+    });
+  });
+
+  // A copy from a source with the Travel Fee and [services] of the same Client, while an item is the Travel Fee.
+  function copyCallerWithTravelFee(services: unknown[]) {
+    const trip = { ...appointmentRow.services[0], id: "service_trip", menuItemId: "menu_trip", name: "Trip", priceCents: 2000, colorFormulas: [] };
+
+    return callerFor({
+      serviceMenuItem: { findFirst: vi.fn().mockResolvedValue({ id: "menu_trip", stylistId: "stylist_1", travelFee: true }) },
+      appointment: {
+        findFirst: vi
+          .fn()
+          .mockResolvedValueOnce({ id: "appointment_1", participants: [{ clientId: "client_1" }], services: [] })
+          .mockResolvedValueOnce({ id: "source_1", status: "completed", startsAt: new Date(), participants: [{ clientId: "client_1" }], services: [trip, ...services] }),
+        findUniqueOrThrow: vi.fn().mockResolvedValue(appointmentRow)
+      },
+      appointmentService: { create: vi.fn() }
+    });
+  }
+
+  it("counts the Travel Fee a copy left out", async () => {
+    const caller = copyCallerWithTravelFee(appointmentRow.services);
+
+    expect(await eventOf(() => caller.appointment.copyServices({ targetAppointmentId: "appointment_1", sourceAppointmentId: "source_1" }))).toMatchObject({
+      outcome: "success",
+      "appointment_service.copied_count": 1,
+      "appointment_service.copied_minor": 9000,
+      "appointment_service.skipped_travel_fee_count": 1
+    });
+  });
+
+  it("counts the Travel Fee left out of a copy refused for having nothing else", async () => {
+    const caller = copyCallerWithTravelFee([]);
+
+    expect(await eventOf(() => caller.appointment.copyServices({ targetAppointmentId: "appointment_1", sourceAppointmentId: "source_1" }))).toMatchObject({
+      outcome: "refused",
+      "error.reason": "nothing_to_copy",
+      "appointment_service.copied_count": 0,
+      "appointment_service.skipped_travel_fee_count": 1
     });
   });
 

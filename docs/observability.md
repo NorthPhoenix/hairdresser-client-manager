@@ -388,6 +388,7 @@ What the code adds to the event for each part of the domain. Rows are sorted by 
 | `appointment_service.previous_price_minor` | int | Its price before the edit. `updateService`. |
 | `appointment_service.price_minor` | int | Its price (after the edit for `updateService`). `addService`, `updateService`, `deleteService`. |
 | `appointment_service.price_source` | string | `sent` (the app sent a price), `menu_default` (the item's default price), `none` (neither: 0). `addService`. |
+| `appointment_service.skipped_travel_fee_count` | int | Services of the Clients attached to both Appointments that were not copied because they are the Travel Fee's: the target's own place decides its fee. `copyServices`. |
 | `appointment_service.source` | string | `menu` (started from a Service Menu Item) or `ad_hoc`. `addService`, `deleteService`. |
 | `appointment_service.travel_fee_count` | int | Of them, Services from the Travel Fee item. `addMenuServices`. |
 | `client.appointment_service_count`, `client.appointment_photo_count` | int | The Client's Services and photos in the Appointment (removal is refused when either is above 0). `removeParticipant`. |

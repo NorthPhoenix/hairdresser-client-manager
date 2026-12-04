@@ -279,9 +279,9 @@ class HcmApi(private val trpc: TrpcClient) {
 
     /**
      * The Completed Appointments that have something to copy into [targetAppointmentId], newest
-     * first, each with what a copy from it adds (`copyableServiceCount`, `copyableClientIds`). The
-     * first is the one a copy takes when it names no source. None for an Appointment the server
-     * no longer has: nothing can be copied into it.
+     * first, each with what a copy from it adds (`copyableServiceCount`, `copyableClientIds`,
+     * `copyableServiceIds`). The first is the one a copy takes when it names no source. None for
+     * an Appointment the server no longer has: nothing can be copied into it.
      */
     suspend fun completedSources(targetAppointmentId: String): List<Appointment> =
         try {

@@ -40,6 +40,7 @@ class AppointmentCopyingTest {
         clients: List<Pair<String, String>>,
         services: List<AppointmentService> = emptyList(),
         copyableClientIds: List<String> = emptyList(),
+        copyableServiceIds: List<String>? = null,
     ) = Appointment(
         id = id,
         primaryClientId = clients.first().first,
@@ -49,8 +50,9 @@ class AppointmentCopyingTest {
         startsAt = "2026-10-10T15:19:00.000Z",
         status = AppointmentStatus.COMPLETED,
         locationType = LocationType.IN_SALON,
-        copyableServiceCount = services.count { it.clientId in copyableClientIds },
+        copyableServiceCount = copyableServiceIds?.size ?: services.count { it.clientId in copyableClientIds },
         copyableClientIds = copyableClientIds,
+        copyableServiceIds = copyableServiceIds,
     )
 
     // --- what a source stands for ---
@@ -82,6 +84,22 @@ class AppointmentCopyingTest {
 
         assertEquals(listOf("Bob Baker", "Anna Avery"), AppointmentCopying.clientNames(group))
         assertEquals(listOf("Anna Color", "Bob Fade"), AppointmentCopying.services(group).map { it.name })
+    }
+
+    @Test
+    fun `a source shows the Services the server names, so not its Travel Fee`() {
+        // Anna's visit at home: the Travel Fee its booking added, a Cut and a Gloss. A copy adds the Cut and the Gloss.
+        val atHome = source(
+            "at-home",
+            clients = listOf("anna" to "Anna Avery"),
+            services = listOf(service("Trip", "anna"), service("Cut", "anna"), service("Gloss", "anna")),
+            copyableClientIds = listOf("anna"),
+            copyableServiceIds = listOf("Cut", "Gloss"),
+        )
+
+        assertEquals(listOf("Cut", "Gloss"), AppointmentCopying.services(atHome).map { it.name })
+        // A server that names no Services: every Service of the Clients, as before.
+        assertEquals(listOf("Trip", "Cut", "Gloss"), AppointmentCopying.services(atHome.copy(copyableServiceIds = null)).map { it.name })
     }
 
     @Test
