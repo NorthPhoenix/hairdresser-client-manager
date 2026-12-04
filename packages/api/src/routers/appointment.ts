@@ -1282,10 +1282,11 @@ export const appointmentRouter = createTRPCRouter({
     } else if (
       input.customLocationAddress !== undefined ||
       locationTypeChanges ||
-      (primaryClientId !== appointment.primaryClientId && !hasCustomAddress(appointment))
+      ((primaryClientId !== appointment.primaryClientId || becomesScheduled) && !hasCustomAddress(appointment))
     ) {
       // At home without a custom address is at the primary Client's address, so it follows a
-      // change of primary Client.
+      // change of primary Client, and Scheduled again it takes the address the Client has now,
+      // which it stopped following when it got an outcome (as one in the salon takes the salon's).
       location = {
         locationAddress: await getClientAddress(ctx.db, primaryClientId),
         locationAddressIsCustom: false

@@ -1098,7 +1098,9 @@ describe("a Client's new address and the bookings at it", () => {
         // From before the flag: at the Client's address, and at one typed for it.
         appointment("appointment_6", "client_a", { ...atHome, locationAddress: "1 Elm St", locationAddressIsCustom: null }),
         appointment("appointment_7", "client_a", { ...atHome, locationAddress: "9 Bay St", locationAddressIsCustom: null }),
-        appointment("appointment_8", "client_a", { status: "canceled", locationType: "atHome", locationAddress: "1 Elm St" })
+        appointment("appointment_8", "client_a", { status: "canceled", locationType: "atHome", locationAddress: "1 Elm St" }),
+        // From before the flag, made while the Client had no address: not at one typed for it either.
+        appointment("appointment_9", "client_a", { ...atHome, locationAddress: "", locationAddressIsCustom: null })
       ]
     });
 
@@ -1112,7 +1114,8 @@ describe("a Client's new address and the bookings at it", () => {
       ["appointment_5", "1 Elm St", false],
       ["appointment_6", "5 Pine St", false],
       ["appointment_7", "9 Bay St", null],
-      ["appointment_8", "1 Elm St", false]
+      ["appointment_8", "1 Elm St", false],
+      ["appointment_9", "5 Pine St", false]
     ]);
   });
 

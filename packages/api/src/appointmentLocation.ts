@@ -56,8 +56,8 @@ export async function getClientAddress(db: Db, clientId: string) {
  * Client's address: those of which the Client is the primary Client and that have no address typed
  * for them. They show it, are mapped to it, and remind the Client of it, as in-salon ones take a new
  * salon address. [previous] is the address the Client had: an Appointment from before there was a
- * flag for a typed address is at the Client's address when it has that one. Appointments with an
- * outcome keep the address they had.
+ * flag for a typed address is at the Client's address when it has that one, or none. Appointments
+ * with an outcome keep the address they had (until they are Scheduled again).
  */
 export async function followClientAddress(db: Db, stylistId: string, clientId: string, previous: string, address: string) {
   if (previous === address) {
@@ -74,18 +74,19 @@ export async function followClientAddress(db: Db, stylistId: string, clientId: s
         {
           locationAddressIsCustom: false
         },
+        // From before the flag: at the Client's address, or at none (an address is never typed empty).
         {
           locationAddressIsCustom: null,
           locationAddress: previous
         },
-        ...(previous === ""
-          ? [
-              {
-                locationAddressIsCustom: null,
-                locationAddress: null
-              }
-            ]
-          : [])
+        {
+          locationAddressIsCustom: null,
+          locationAddress: ""
+        },
+        {
+          locationAddressIsCustom: null,
+          locationAddress: null
+        }
       ]
     },
     data: {

@@ -222,7 +222,12 @@ describe("client router", () => {
         primaryClientId: "client_1",
         status: "scheduled",
         locationType: "atHome",
-        OR: [{ locationAddressIsCustom: false }, { locationAddressIsCustom: null, locationAddress: "1 Elm St" }]
+        OR: [
+          { locationAddressIsCustom: false },
+          { locationAddressIsCustom: null, locationAddress: "1 Elm St" },
+          { locationAddressIsCustom: null, locationAddress: "" },
+          { locationAddressIsCustom: null, locationAddress: null }
+        ]
       },
       data: {
         locationAddress: "5 Pine St",
