@@ -21,7 +21,8 @@ import kotlinx.coroutines.sync.withLock
  * session has ended.
  *
  * Why a request went out without a token, or waited for a new one, happens on the phone, where
- * the server cannot see it: a request says it in a [TokenNote] (see [sendingWithNote]).
+ * the server cannot see it: a request to the API says it in a [TokenNote] (see
+ * [sendingWithNote]). A photo upload's request does not; the upload route would not read it.
  */
 class SignInTokens(
     /**
