@@ -9,10 +9,10 @@ function headers(values: Record<string, string>) {
 
 describe("appSignInFields", () => {
   it("reads why the app had no kept token and how long each new token took", () => {
-    expect(appSignInFields(headers({ "X-App-Sign-In": "kept=dropped;kept_ms=4;fresh=network;fresh_ms=152" }))).toEqual({
+    expect(appSignInFields(headers({ "X-App-Sign-In": "kept=dropped;kept_ms=4;fresh=failed;fresh_ms=152" }))).toEqual({
       "auth.app_sign_in.kept": "dropped",
       "auth.app_sign_in.kept_ms": 4,
-      "auth.app_sign_in.fresh": "network",
+      "auth.app_sign_in.fresh": "failed",
       "auth.app_sign_in.fresh_ms": 152,
       "auth.app_sign_in.valid": true
     });
@@ -20,9 +20,10 @@ describe("appSignInFields", () => {
       "auth.app_sign_in.retry_ms": 9811,
       "auth.app_sign_in.valid": true
     });
-    expect(appSignInFields(headers({ "X-App-Sign-In": "kept=clerk_authentication_invalid;fresh=http_503" }))).toMatchObject({
-      "auth.app_sign_in.kept": "clerk_authentication_invalid",
-      "auth.app_sign_in.fresh": "http_503"
+    // A word of a later app is taken as it is.
+    expect(appSignInFields(headers({ "X-App-Sign-In": "kept=offline_2;fresh=account_changed" }))).toMatchObject({
+      "auth.app_sign_in.kept": "offline_2",
+      "auth.app_sign_in.fresh": "account_changed"
     });
   });
 
@@ -59,7 +60,7 @@ describe("appSignInFields in a request's event", () => {
 
   it("are written as they are read", async () => {
     await traceRequest({ method: "GET", route: "/api/trpc/[trpc]" }, async () => {
-      annotate(appSignInFields(headers({ "X-App-Sign-In": "kept=no_session;kept_ms=0;fresh=timeout;fresh_ms=10012;retry_ms=40" })));
+      annotate(appSignInFields(headers({ "X-App-Sign-In": "kept=no_session;kept_ms=0;fresh=failed;fresh_ms=10012;retry_ms=40" })));
       return { status: 401 };
     });
 
@@ -68,7 +69,7 @@ describe("appSignInFields in a request's event", () => {
     expect(event).toMatchObject({
       "auth.app_sign_in.kept": "no_session",
       "auth.app_sign_in.kept_ms": 0,
-      "auth.app_sign_in.fresh": "timeout",
+      "auth.app_sign_in.fresh": "failed",
       "auth.app_sign_in.fresh_ms": 10012,
       "auth.app_sign_in.retry_ms": 40,
       "auth.app_sign_in.valid": true

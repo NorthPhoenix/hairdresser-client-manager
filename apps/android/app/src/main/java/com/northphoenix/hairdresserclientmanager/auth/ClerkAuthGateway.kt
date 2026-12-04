@@ -13,6 +13,7 @@ import com.clerk.api.user.User
 import com.clerk.api.user.update
 import com.northphoenix.hairdresserclientmanager.BuildConfig
 import com.northphoenix.hairdresserclientmanager.data.ApiException
+import com.northphoenix.hairdresserclientmanager.data.TokenNote
 import com.northphoenix.hairdresserclientmanager.data.TokenUnavailable
 import com.northphoenix.hairdresserclientmanager.data.isConnectionFailure
 import com.northphoenix.hairdresserclientmanager.ui.screens.SignInScreen
@@ -99,18 +100,14 @@ class ClerkAuthGateway(
         askingAgainWhenDropped {
             val result = Clerk.auth.getToken(GetTokenOptions(skipCache = fresh))
 
-            // Why there is none, so that the request can tell the server (TokenNote): the server
-            // sees only that a request came without a token.
+            // Why there is none, so that the request can tell the server (TokenNote), which sees
+            // only that a request came without a token. Clerk keeps no more than whether there was
+            // a session: its fetch of a token writes what went wrong to its own log and answers
+            // with a failure of its own making ("local-error"), without the exception or status.
             (result as? ClerkResult.Failure<*>)?.let { failure ->
-                throw TokenUnavailable(
-                    tokenFailureReason(
-                        sessionMissing = Clerk.session == null,
-                        providerCode = (failure.error as? ClerkErrorResponse)?.errors?.firstOrNull()?.code,
-                        httpStatus = failure.code,
-                        cause = failure.throwable,
-                    ),
-                    cause = failure.throwable,
-                )
+                val noSession = Clerk.session == null || (failure.error as? ClerkErrorResponse)?.clerkTraceId == "no-session"
+
+                throw TokenUnavailable(if (noSession) TokenNote.NO_SESSION else TokenNote.FAILED)
             }
 
             result.successOrNull()

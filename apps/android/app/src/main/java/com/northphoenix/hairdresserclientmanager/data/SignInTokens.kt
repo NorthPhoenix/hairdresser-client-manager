@@ -176,9 +176,9 @@ class TokenUnavailable(val reason: String, cause: Throwable? = null) : Exception
 class TokenNote {
     /**
      * Why the provider gave no kept token: [NONE] (it had none to give), [DROPPED] (it dropped the
-     * request twice, see `askingAgainWhenDropped`), [FAILED], or a word of the provider's
-     * [TokenUnavailable] (`no_session`, `network`, `timeout`, `http_<status>`, `clerk_<code>`).
-     * Null when it gave one.
+     * request twice, see `askingAgainWhenDropped`), [NO_SESSION] (it had no session on the phone),
+     * [FAILED] (it failed and says no more), or another word of its [TokenUnavailable]. Null when
+     * it gave one.
      */
     var kept: String? = null
 
@@ -216,6 +216,7 @@ class TokenNote {
         const val OK = "ok"
         const val NONE = "none"
         const val DROPPED = "dropped"
+        const val NO_SESSION = "no_session"
         const val FAILED = "failed"
         const val NOT_ASKED = "not_asked"
         const val ACCOUNT_CHANGED = "account_changed"

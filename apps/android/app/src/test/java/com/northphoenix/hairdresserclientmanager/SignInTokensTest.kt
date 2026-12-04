@@ -1,6 +1,5 @@
 package com.northphoenix.hairdresserclientmanager
 
-import com.northphoenix.hairdresserclientmanager.auth.tokenFailureReason
 import com.northphoenix.hairdresserclientmanager.data.ApiException
 import com.northphoenix.hairdresserclientmanager.data.SignInTokens
 import com.northphoenix.hairdresserclientmanager.data.TokenNote
@@ -16,9 +15,6 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import java.io.IOException
-import java.net.SocketTimeoutException
-import java.net.UnknownHostException
 
 // The fake clock of the token waits is the test's scheduler.
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -428,10 +424,10 @@ class SignInTokensTest {
         var freshAsked = 0
         val tokens = SignInTokens(account = { "user-a" }, now = { testScheduler.currentTime }) { fresh ->
             when {
-                !fresh -> throw TokenUnavailable("network")
+                !fresh -> throw TokenUnavailable(TokenNote.FAILED)
                 freshAsked++ == 0 -> {
                     delay(20)
-                    throw TokenUnavailable("timeout")
+                    throw TokenUnavailable(TokenNote.NO_SESSION)
                 }
                 else -> {
                     delay(9_800)
@@ -442,8 +438,8 @@ class SignInTokensTest {
 
         assertEquals(
             listOf(
-                "kept=network;kept_ms=0;fresh=timeout;fresh_ms=20",
-                "kept=network;kept_ms=0;fresh=timeout;fresh_ms=20;retry_ms=9800",
+                "kept=failed;kept_ms=0;fresh=no_session;fresh_ms=20",
+                "kept=failed;kept_ms=0;fresh=no_session;fresh_ms=20;retry_ms=9800",
             ),
             notesOf(tokens),
         )
@@ -505,7 +501,7 @@ class SignInTokensTest {
     fun `why a provider gave no token is said in words of the note`() {
         assertEquals("dropped", TokenNote.missingReason(ApiException("The sign-in provider dropped the token request.", code = "TOKEN_REQUEST_DROPPED")))
         assertEquals("no_session", TokenNote.missingReason(TokenUnavailable("no_session")))
-        assertEquals("clerk_odd_code", TokenNote.missingReason(TokenUnavailable("Clerk Odd-Code!")))
+        assertEquals("odd_reason_2", TokenNote.missingReason(TokenUnavailable("Odd Reason-2!")))
         assertEquals("failed", TokenNote.missingReason(TokenUnavailable("42")))
         assertEquals("failed", TokenNote.missingReason(IllegalStateException("No session.")))
         assertEquals("failed", TokenNote.missingReason(ApiException("Network request failed.", code = "NETWORK", isNetwork = true)))
@@ -527,22 +523,5 @@ class SignInTokensTest {
 
         assertEquals("kept=none;kept_ms=0;retry_ms=9999999", note.header())
         assertNull(TokenNote().header())
-    }
-
-    @Test
-    fun `a failed token request of the provider is told as the first reason that applies`() {
-        fun reason(sessionMissing: Boolean = false, code: String? = null, status: Int? = null, cause: Throwable? = null) =
-            tokenFailureReason(sessionMissing, providerCode = code, httpStatus = status, cause = cause)
-
-        assertEquals("no_session", reason(sessionMissing = true, code = "authentication_invalid", status = 401, cause = UnknownHostException()))
-        assertEquals("timeout", reason(code = "x", cause = SocketTimeoutException("timeout")))
-        assertEquals("timeout", reason(cause = RuntimeException(SocketTimeoutException())))
-        assertEquals("network", reason(status = 503, cause = UnknownHostException("clerk.example")))
-        assertEquals("network", reason(cause = IllegalStateException(IOException("reset"))))
-        assertEquals("clerk_authentication_invalid", reason(code = "authentication_invalid", status = 401, cause = IllegalStateException()))
-        assertEquals("clerk_" + "a".repeat(34), reason(code = "a".repeat(60)))
-        assertEquals("http_503", reason(code = "!!!", status = 503))
-        assertEquals("failed", reason(status = 0))
-        assertEquals("failed", reason(cause = IllegalStateException("No session.")))
     }
 }

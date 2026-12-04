@@ -4,15 +4,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.northphoenix.hairdresserclientmanager.data.ApiException
 import com.northphoenix.hairdresserclientmanager.data.TOKEN_REQUEST_DROPPED
-import com.northphoenix.hairdresserclientmanager.data.TokenNote
-import com.northphoenix.hairdresserclientmanager.data.isConnectionFailure
 import com.northphoenix.hairdresserclientmanager.domain.OneLine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import java.io.InterruptedIOException
 
 sealed interface AuthState {
     data object Loading : AuthState
@@ -122,24 +119,5 @@ internal suspend fun <T> askingAgainWhenDropped(ask: suspend () -> T): T {
     } catch (error: CancellationException) {
         currentCoroutineContext().ensureActive()
         throw ApiException("The sign-in provider dropped the token request.", code = TOKEN_REQUEST_DROPPED, cause = error)
-    }
-}
-
-/**
- * Why a sign-in provider's request for a token failed, as a word of [TokenNote.kept]: no session
- * to give one for ([sessionMissing]), no answer in time or no connection ([cause]), the provider's
- * own code for its refusal ([providerCode]), else its HTTP status ([httpStatus]).
- */
-internal fun tokenFailureReason(sessionMissing: Boolean, providerCode: String?, httpStatus: Int?, cause: Throwable?): String {
-    val causes = generateSequence(cause) { it.cause }.take(8)
-
-    return when {
-        sessionMissing -> "no_session"
-        // A timeout is an IOException too, so it is looked for first.
-        causes.any { it is InterruptedIOException } -> "timeout"
-        cause?.isConnectionFailure() == true -> "network"
-        else -> providerCode?.let(TokenNote::word)?.let { "clerk_$it".take(40).trimEnd('_') }
-            ?: httpStatus?.takeIf { it in 100..599 }?.let { "http_$it" }
-            ?: TokenNote.FAILED
     }
 }
