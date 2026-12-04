@@ -235,6 +235,28 @@ class ApiClientTest {
     }
 
     @Test
+    fun `a request tells the server how it came by its token, and one with the kept token tells nothing`() = runTest {
+        val noted = Regex("""kept=none;kept_ms=\d+;fresh=ok;fresh_ms=\d+""")
+        val tokens = Tokens(kept = null) { "token-2" }
+        val signedIn = HcmApi(TrpcClient(server.url("/api/trpc").toString(), http, emptyMap(), SignInTokens(account = { "user-a" }, provider = tokens::token)))
+
+        enqueue("""{"result":{"data":[]}}""")
+        signedIn.listClients()
+        assertTrue(server.takeRequest().headers["X-App-Sign-In"].orEmpty().matches(noted))
+
+        // A refusal: the request sent again says how long it waited for the new token.
+        enqueue(REFUSED_SIGN_IN, code = 401)
+        enqueue("""{"result":{"data":[]}}""")
+        apiWith(Tokens(kept = "token-1") { "token-3" }).listClients()
+        assertNull(server.takeRequest().headers["X-App-Sign-In"])
+        assertTrue(server.takeRequest().headers["X-App-Sign-In"].orEmpty().matches(Regex("""retry_ms=\d+""")))
+
+        enqueue("""{"result":{"data":[]}}""")
+        api.listClients()
+        assertNull(server.takeRequest().headers["X-App-Sign-In"])
+    }
+
+    @Test
     fun `a request refused for its sign-in is sent once more with a token the provider has just issued`() = runTest {
         // No token: these tokens know of nobody signed in (this constructor), so the request goes
         // out without one.

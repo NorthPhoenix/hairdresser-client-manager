@@ -2,15 +2,22 @@ package com.northphoenix.hairdresserclientmanager
 
 import com.northphoenix.hairdresserclientmanager.data.ApiException
 import com.northphoenix.hairdresserclientmanager.data.SignInTokens
+import com.northphoenix.hairdresserclientmanager.data.TokenNote
+import com.northphoenix.hairdresserclientmanager.data.TokenUnavailable
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
+// The fake clock of the token waits is the test's scheduler.
+@OptIn(ExperimentalCoroutinesApi::class)
 class SignInTokensTest {
     private val refusal = ApiException("Authentication required.", code = "UNAUTHORIZED")
 
@@ -381,5 +388,140 @@ class SignInTokensTest {
 
         requests.forEach { assertEquals(refusal, it.await().exceptionOrNull()) }
         assertEquals(1, freshAsked)
+    }
+
+    /** The notes [tokens] gave the requests that [sending] sent, in order: one for each time it went out. */
+    private suspend fun notesOf(tokens: SignInTokens, answer: suspend (token: String?) -> String = server()): List<String?> {
+        val notes = mutableListOf<String?>()
+        runCatching { tokens.sendingWithNote { token, note -> notes += note; answer(token) } }
+        return notes
+    }
+
+    @Test
+    fun `a request with the token the provider keeps tells the server nothing about it`() = runTest {
+        val tokens = SignInTokens(account = { "user-a" }, now = { testScheduler.currentTime }) { fresh -> if (fresh) "token-2" else "token-1" }
+
+        assertEquals(listOf<String?>(null), notesOf(tokens))
+    }
+
+    @Test
+    fun `a request whose kept token was dropped says so, and how long it waited for each token`() = runTest {
+        val tokens = SignInTokens(account = { "user-a" }, now = { testScheduler.currentTime }) { fresh ->
+            if (fresh) {
+                delay(150)
+                "token-1"
+            } else {
+                delay(5)
+                throw ApiException("The sign-in provider dropped the token request.", code = "TOKEN_REQUEST_DROPPED")
+            }
+        }
+
+        assertEquals(listOf<String?>("kept=dropped;kept_ms=5;fresh=ok;fresh_ms=150"), notesOf(tokens))
+    }
+
+    @Test
+    fun `a request that went out without a token says why, and the one sent again after the refusal also how long the new token took`() = runTest {
+        var freshAsked = 0
+        val tokens = SignInTokens(account = { "user-a" }, now = { testScheduler.currentTime }) { fresh ->
+            when {
+                !fresh -> throw TokenUnavailable(TokenNote.FAILED)
+                freshAsked++ == 0 -> {
+                    delay(20)
+                    throw TokenUnavailable(TokenNote.NO_SESSION)
+                }
+                else -> {
+                    delay(9_800)
+                    "token-2"
+                }
+            }
+        }
+
+        assertEquals(
+            listOf(
+                "kept=failed;kept_ms=0;fresh=no_session;fresh_ms=20",
+                "kept=failed;kept_ms=0;fresh=no_session;fresh_ms=20;retry_ms=9800",
+            ),
+            notesOf(tokens),
+        )
+    }
+
+    @Test
+    fun `a request refused with its kept token says how long the new one took when it goes again`() = runTest {
+        val tokens = SignInTokens(account = { "user-a" }, now = { testScheduler.currentTime }) { fresh ->
+            if (fresh) {
+                delay(300)
+                "token-2"
+            } else {
+                "token-1"
+            }
+        }
+
+        assertEquals(listOf(null, "retry_ms=300"), notesOf(tokens, server("token-1")))
+    }
+
+    @Test
+    fun `a request without a kept token says when no new one was asked for, or one came for another account`() = runTest {
+        // Nobody signed in, and a provider without a kept token to give.
+        val signedOut = SignInTokens(now = { testScheduler.currentTime }) { fresh -> if (fresh) "token-2" else null }
+        assertEquals(listOf("kept=none;kept_ms=0;fresh=not_asked", "kept=none;kept_ms=0;fresh=not_asked;retry_ms=0"), notesOf(signedOut))
+
+        // Another account signed in while the new token was on its way: the request goes without it.
+        var account: String? = "user-a"
+        val switched = SignInTokens(account = { account }, now = { testScheduler.currentTime }) { fresh ->
+            if (fresh) {
+                account = "user-b"
+                "token-of-user-a"
+            } else {
+                null
+            }
+        }
+        assertEquals(listOf<String?>("kept=none;kept_ms=0;fresh=account_changed;fresh_ms=0"), notesOf(switched))
+    }
+
+    @Test
+    fun `requests that share a new token each say how long they waited for it`() = runTest {
+        val answer = CompletableDeferred<String?>()
+        val tokens = SignInTokens(account = { "user-a" }, now = { testScheduler.currentTime }) { fresh -> if (fresh) answer.await() else null }
+        val notes = mutableListOf<String?>()
+
+        val first = async { tokens.sendingWithNote { token, note -> notes += note; server()(token) } }
+        runCurrent()
+        delay(1_000)
+        val second = async { tokens.sendingWithNote { token, note -> notes += note; server()(token) } }
+        runCurrent()
+        delay(500)
+        answer.complete("token-1")
+
+        assertEquals("answered with token-1", first.await())
+        assertEquals("answered with token-1", second.await())
+        assertEquals(listOf("kept=none;kept_ms=0;fresh=ok;fresh_ms=1500", "kept=none;kept_ms=0;fresh=ok;fresh_ms=500"), notes)
+    }
+
+    @Test
+    fun `why a provider gave no token is said in words of the note`() {
+        assertEquals("dropped", TokenNote.missingReason(ApiException("The sign-in provider dropped the token request.", code = "TOKEN_REQUEST_DROPPED")))
+        assertEquals("no_session", TokenNote.missingReason(TokenUnavailable("no_session")))
+        assertEquals("odd_reason_2", TokenNote.missingReason(TokenUnavailable("Odd Reason-2!")))
+        assertEquals("failed", TokenNote.missingReason(TokenUnavailable("42")))
+        assertEquals("failed", TokenNote.missingReason(IllegalStateException("No session.")))
+        assertEquals("failed", TokenNote.missingReason(ApiException("Network request failed.", code = "NETWORK", isNetwork = true)))
+
+        assertNull(TokenNote.word(""))
+        assertNull(TokenNote.word("___"))
+        assertNull(TokenNote.word("9abc"))
+        assertEquals("a".repeat(40), TokenNote.word("a".repeat(60)))
+        assertEquals("abc", TokenNote.word("abc" + "_".repeat(37) + "def"))
+    }
+
+    @Test
+    fun `a note gives no wait below zero or beyond what the server reads`() {
+        val note = TokenNote().apply {
+            kept = "none"
+            keptMs = -5
+            retryMs = 99_999_999
+        }
+
+        assertEquals("kept=none;kept_ms=0;retry_ms=9999999", note.header())
+        assertNull(TokenNote().header())
     }
 }
