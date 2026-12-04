@@ -121,6 +121,16 @@ function createMemoryDb() {
         rows.appointments.filter((row) => row.id !== where.id?.not).map((row) => readAppointment(row.id))
       ),
       findUniqueOrThrow: yieldFirst(({ where }: { where: { id: string } }) => readAppointment(where.id)),
+      // A Client's new address, given to their Scheduled bookings at home that are at it.
+      updateMany: yieldFirst(({ where, data }: { where: Record<string, unknown> & { OR: Record<string, unknown>[] }; data: Record<string, unknown> }) => {
+        const { OR, ...fields } = where;
+        const matches = (row: Record<string, unknown>, wanted: Record<string, unknown>) =>
+          Object.entries(wanted).every(([field, value]) => (row[field] ?? null) === value);
+        const moved = rows.appointments.filter((row) => matches(row, fields) && OR.some((option) => matches(row, option)));
+
+        moved.forEach((row) => Object.assign(row, data));
+        return { count: moved.length };
+      }),
       create: yieldFirst(({ data }: { data: Record<string, unknown> }) => {
         const { participants, ...appointment } = data as { participants: { create: { clientId: string }[] } };
         const clientIds = participants.create.map((participant) => participant.clientId);

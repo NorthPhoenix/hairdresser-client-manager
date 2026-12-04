@@ -709,6 +709,41 @@ describe("appointment router", () => {
     });
   });
 
+  it("takes the Client's current address when an at-home Appointment at the Client's address is Scheduled again", async () => {
+    for (const [locationAddressIsCustom, expected] of [
+      [false, { status: "scheduled", locationAddress: "5 Pine St", locationAddressIsCustom: false }],
+      // At an address typed for it: it stays there.
+      [true, { status: "scheduled" }]
+    ] as const) {
+      const update = vi.fn().mockResolvedValue(scheduledAppointment);
+      const caller = appRouter.createCaller(
+        createContext(
+          createDb(
+            {
+              findFirst: vi.fn().mockResolvedValue({
+                ...scheduledAppointment,
+                status: "canceled",
+                locationType: "atHome",
+                locationAddress: "1 Elm St",
+                locationAddressIsCustom,
+                primaryClient: { address: "5 Pine St" }
+              }),
+              findMany: vi.fn().mockResolvedValue([]),
+              update
+            },
+            {
+              findUniqueOrThrow: vi.fn().mockResolvedValue({ address: "5 Pine St" })
+            }
+          )
+        )
+      );
+
+      await caller.appointment.update({ id: "appointment_1", status: "scheduled" });
+
+      expect(update.mock.lastCall?.[0].data).toEqual(expected);
+    }
+  });
+
   it("takes the salon's current address when a Scheduled Appointment is saved as in salon again", async () => {
     const findFirst = vi.fn();
     const update = vi.fn().mockResolvedValue(scheduledAppointment);
@@ -3340,6 +3375,7 @@ describe("an at-home address typed for a primary Client who has none", () => {
       locationAddress: "12 Elm St"
     });
     const appointmentUpdate = vi.fn().mockResolvedValue(scheduledAppointment);
+    const appointmentUpdateMany = vi.fn().mockResolvedValue({ count: 0 });
     const caller = appRouter.createCaller(
       createContext(
         createDb(
@@ -3347,7 +3383,8 @@ describe("an at-home address typed for a primary Client who has none", () => {
             findFirst: vi.fn().mockResolvedValue({ ...scheduledAppointment, primaryClient: { address } }),
             findMany: vi.fn().mockResolvedValue([]),
             create: appointmentCreate,
-            update: appointmentUpdate
+            update: appointmentUpdate,
+            updateMany: appointmentUpdateMany
           },
           {
             findFirst: vi.fn().mockResolvedValue({ id: "client_1", name: "Anna", address }),
@@ -3359,7 +3396,7 @@ describe("an at-home address typed for a primary Client who has none", () => {
       )
     );
 
-    return { caller, clientUpdate, appointmentCreate, appointmentUpdate };
+    return { caller, clientUpdate, appointmentCreate, appointmentUpdate, appointmentUpdateMany };
   }
 
   const savedTo = (clientId: string) => ({ where: { id: clientId }, data: { address: "12 Elm St" } });
@@ -3380,6 +3417,33 @@ describe("an at-home address typed for a primary Client who has none", () => {
     expect(createdAt(appointmentCreate)).toMatchObject({ locationAddress: "12 Elm St", locationAddressIsCustom: false });
     // The Client was saved first, so the Appointment that comes back has the address on its Client.
     expect(clientUpdate.mock.invocationCallOrder[0]).toBeLessThan(appointmentCreate.mock.invocationCallOrder[0] ?? 0);
+  });
+
+  it("goes to the Client's other bookings at home, which had no address, once it is the Client's", async () => {
+    const saved = createAddressCaller("");
+
+    await saved.caller.appointment.create({
+      primaryClientId: "client_1",
+      startsAt,
+      locationType: "atHome",
+      customLocationAddress: "12 Elm St",
+      saveAddressToClient: true
+    });
+    expect(saved.appointmentUpdateMany).toHaveBeenCalledExactlyOnceWith({
+      where: expect.objectContaining({ stylistId: "stylist_1", primaryClientId: "client_1", status: "scheduled", locationType: "atHome" }),
+      data: { locationAddress: "12 Elm St", locationAddressIsCustom: false }
+    });
+
+    const notSaved = createAddressCaller("10 Client St");
+
+    await notSaved.caller.appointment.create({
+      primaryClientId: "client_1",
+      startsAt,
+      locationType: "atHome",
+      customLocationAddress: "12 Elm St",
+      saveAddressToClient: true
+    });
+    expect(notSaved.appointmentUpdateMany).not.toHaveBeenCalled();
   });
 
   it("is saved for a Client created inline, who has no address yet", async () => {
@@ -3428,6 +3492,10 @@ describe("an at-home address typed for a primary Client who has none", () => {
 
     await asked.caller.appointment.update({ id: "appointment_1", locationType: "atHome", customLocationAddress: "12 Elm St", saveAddressToClient: true });
     expect(asked.clientUpdate).toHaveBeenCalledWith(savedTo("client_1"));
+    // The Client's other bookings at home, which had no address, take it too.
+    expect(asked.appointmentUpdateMany).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ data: { locationAddress: "12 Elm St", locationAddressIsCustom: false } })
+    );
     expect(asked.appointmentUpdate.mock.lastCall?.[0].data).toMatchObject({ locationAddress: "12 Elm St", locationAddressIsCustom: false });
 
     const hasOne = createAddressCaller("10 Client St");

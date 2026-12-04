@@ -52,6 +52,53 @@ export async function getClientAddress(db: Db, clientId: string) {
 }
 
 /**
+ * Gives Client [clientId]'s new [address] to the Scheduled at-home Appointments that are at the
+ * Client's address: those of which the Client is the primary Client and that have no address typed
+ * for them. They show it, are mapped to it, and remind the Client of it, as in-salon ones take a new
+ * salon address. [previous] is the address the Client had: an Appointment from before there was a
+ * flag for a typed address is at the Client's address when it has that one, or none. Appointments
+ * with an outcome keep the address they had (until they are Scheduled again).
+ */
+export async function followClientAddress(db: Db, stylistId: string, clientId: string, previous: string, address: string) {
+  if (previous === address) {
+    return;
+  }
+
+  const moved = await db.appointment.updateMany({
+    where: {
+      stylistId,
+      primaryClientId: clientId,
+      status: "scheduled",
+      locationType: "atHome",
+      OR: [
+        {
+          locationAddressIsCustom: false
+        },
+        // From before the flag: at the Client's address, or at none (an address is never typed empty).
+        {
+          locationAddressIsCustom: null,
+          locationAddress: previous
+        },
+        {
+          locationAddressIsCustom: null,
+          locationAddress: ""
+        },
+        {
+          locationAddressIsCustom: null,
+          locationAddress: null
+        }
+      ]
+    },
+    data: {
+      locationAddress: address,
+      locationAddressIsCustom: false
+    }
+  });
+
+  annotate(() => ({ "client.appointment_address_moved_count": moved.count }));
+}
+
+/**
  * Makes [address], typed for an at-home Appointment, the address of its primary Client [clientId]
  * as well, when that Client has none: the Stylist asked for it in the same save. A Client who has
  * an address keeps it. True when it was saved: the Appointment is then at that Client's address.
@@ -88,6 +135,8 @@ export async function saveAddressToClient(db: Db, stylistId: string, clientId: s
   });
 
   annotate({ "appointment.location_save_result": "saved" });
+  // Other bookings at this Client's home had no address until now.
+  await followClientAddress(db, stylistId, clientId, client.address ?? "", address);
 
   return true;
 }

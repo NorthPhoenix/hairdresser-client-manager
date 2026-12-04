@@ -42,7 +42,8 @@ function createDb(client: Record<string, unknown>) {
     },
     client,
     appointment: {
-      findMany: vi.fn().mockResolvedValue([])
+      findMany: vi.fn().mockResolvedValue([]),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 })
     },
     appointmentParticipant: {
       deleteMany: vi.fn()
@@ -187,6 +188,50 @@ describe("client router", () => {
         email: "anna@example.com",
         address: "123 Main St",
         note: "Likes warm blonde."
+      }
+    });
+  });
+
+  it("moves the Client's bookings at home to a changed address, and does not look for them when the address stays", async () => {
+    const saved = {
+      id: "client_1",
+      stylistId: "stylist_1",
+      name: "Anna",
+      language: "ru",
+      phone: "",
+      email: "",
+      address: "5 Pine St",
+      note: "",
+      createdAt: new Date("2026-06-13T12:00:00.000Z"),
+      updatedAt: new Date("2026-06-13T12:00:00.000Z")
+    };
+    const db = createDb({
+      findFirst: vi.fn().mockResolvedValue({ ...saved, address: "1 Elm St" }),
+      update: vi.fn().mockResolvedValue(saved)
+    });
+    const updateMany = (db as unknown as { appointment: { updateMany: ReturnType<typeof vi.fn> } }).appointment.updateMany;
+    const caller = appRouter.createCaller(createContext(db));
+
+    await caller.clientProfile.save({ id: "client_1", name: "Anna", address: "1 Elm St", note: "Short layers." });
+    expect(updateMany).not.toHaveBeenCalled();
+
+    await caller.clientProfile.save({ id: "client_1", name: "Anna", address: " 5 Pine St " });
+    expect(updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: {
+        stylistId: "stylist_1",
+        primaryClientId: "client_1",
+        status: "scheduled",
+        locationType: "atHome",
+        OR: [
+          { locationAddressIsCustom: false },
+          { locationAddressIsCustom: null, locationAddress: "1 Elm St" },
+          { locationAddressIsCustom: null, locationAddress: "" },
+          { locationAddressIsCustom: null, locationAddress: null }
+        ]
+      },
+      data: {
+        locationAddress: "5 Pine St",
+        locationAddressIsCustom: false
       }
     });
   });

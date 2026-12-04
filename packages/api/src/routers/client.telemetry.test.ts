@@ -146,6 +146,27 @@ describe("the wide event of the client router", () => {
     });
   });
 
+  it("counts the bookings at home that a changed address moved, never the address", async () => {
+    const existing = clientRow("client_1");
+    const caller = callerFor({
+      client: {
+        findFirst: vi.fn().mockResolvedValue(existing),
+        update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({ ...existing, ...data }))
+      },
+      appointment: {
+        updateMany: vi.fn().mockResolvedValue({ count: 2 })
+      }
+    });
+
+    const event = await eventOf(() => caller.clientProfile.save({ id: "client_1", name: "Anna Petrova", address: "12 New Client St" }));
+
+    expect(event).toMatchObject({
+      outcome: "success",
+      "client.changed_fields": expect.arrayContaining(["address"]),
+      "client.appointment_address_moved_count": 2
+    });
+  });
+
   it("records the reason a Client recommended by themselves is refused", async () => {
     const caller = callerFor({
       client: {

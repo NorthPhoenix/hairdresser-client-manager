@@ -419,6 +419,7 @@ What the code adds to the event for each part of the domain. Rows are sorted by 
 
 | Field | Type | Meaning |
 | --- | --- | --- |
+| `client.appointment_address_moved_count` | int | Scheduled at-home Appointments at the Client's address (none typed for them, the Client primary) given the Client's new one. Written when the Client's address changes: by `save` (update), by `merge` (the kept Client takes the removed one's), and by `appointment.create`/`update` (a typed address saved to the Client). |
 | `client.appointment_count` | int | Appointments the Client was in or primary Client of. Written by `delete`. |
 | `client.appointment_deleted_count` | int | Of them, deleted with the Client (it was their only Client). Written by `delete`. |
 | `client.appointment_kept_count` | int | Of them, kept for their other Clients. Written by `delete`. |
