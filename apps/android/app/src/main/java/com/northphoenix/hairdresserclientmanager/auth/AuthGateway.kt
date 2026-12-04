@@ -3,12 +3,16 @@ package com.northphoenix.hairdresserclientmanager.auth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.northphoenix.hairdresserclientmanager.data.ApiException
+import com.northphoenix.hairdresserclientmanager.data.TOKEN_REQUEST_DROPPED
+import com.northphoenix.hairdresserclientmanager.data.TokenNote
+import com.northphoenix.hairdresserclientmanager.data.isConnectionFailure
 import com.northphoenix.hairdresserclientmanager.domain.OneLine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import java.io.InterruptedIOException
 
 sealed interface AuthState {
     data object Loading : AuthState
@@ -68,7 +72,8 @@ interface AuthGateway {
      * Session token sent as `Authorization: Bearer <token>`, or null when signed out or when the
      * provider gave none. [fresh] asks the provider's servers for a new one instead of taking the
      * one it keeps, as for a request that got no kept token or that the server refused for its
-     * sign-in (see `SignInTokens`).
+     * sign-in (see `SignInTokens`). A provider that failed to give one may throw a
+     * `TokenUnavailable` that says why, which the request tells the server (`TokenNote`).
      */
     suspend fun token(fresh: Boolean): String?
 
@@ -116,6 +121,25 @@ internal suspend fun <T> askingAgainWhenDropped(ask: suspend () -> T): T {
         ask()
     } catch (error: CancellationException) {
         currentCoroutineContext().ensureActive()
-        throw ApiException("The sign-in provider dropped the token request.", code = "TOKEN_REQUEST_DROPPED", cause = error)
+        throw ApiException("The sign-in provider dropped the token request.", code = TOKEN_REQUEST_DROPPED, cause = error)
+    }
+}
+
+/**
+ * Why a sign-in provider's request for a token failed, as a word of [TokenNote.kept]: no session
+ * to give one for ([sessionMissing]), no answer in time or no connection ([cause]), the provider's
+ * own code for its refusal ([providerCode]), else its HTTP status ([httpStatus]).
+ */
+internal fun tokenFailureReason(sessionMissing: Boolean, providerCode: String?, httpStatus: Int?, cause: Throwable?): String {
+    val causes = generateSequence(cause) { it.cause }.take(8)
+
+    return when {
+        sessionMissing -> "no_session"
+        // A timeout is an IOException too, so it is looked for first.
+        causes.any { it is InterruptedIOException } -> "timeout"
+        cause?.isConnectionFailure() == true -> "network"
+        else -> providerCode?.let(TokenNote::word)?.let { "clerk_$it".take(40).trimEnd('_') }
+            ?: httpStatus?.takeIf { it in 100..599 }?.let { "http_$it" }
+            ?: TokenNote.FAILED
     }
 }

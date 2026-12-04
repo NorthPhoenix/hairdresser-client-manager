@@ -7,7 +7,7 @@ import { untilDatabaseWarmedUp } from "../../../../server/warmDatabase";
 import { publishedRelease, releaseReadAheadUnderWay } from "../../../../server/publishedRelease";
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 import { after } from "next/server";
-import { appRouter, appVersionFromHeaders, createTRPCContext, recordProcedureError } from "@hcm/api";
+import { appRouter, appSignInFields, appVersionFromHeaders, createTRPCContext, recordProcedureError } from "@hcm/api";
 import { annotate, recordError, recordingStatus, requestFields } from "@hcm/telemetry";
 import type { UTApi } from "uploadthing/server";
 import { accountName, photoOrigins, readSharePhoto } from "../../../../server/profileShare";
@@ -38,6 +38,8 @@ async function deleteStoredFiles(fileKeys: string[]) {
 function handler(request: Request) {
   // The request's wide event is the root span that Next.js opened for it (docs/observability.md).
   annotate(requestFields(request.headers));
+  // How the app came by the request's sign-in token, when it had none kept or was refused (packages/api/src/appSignIn.ts).
+  annotate(appSignInFields(request.headers));
 
   // The first request of a new instance keeps it running until its reading of the published
   // release has ended, which would otherwise stop half-way once this request has been answered.

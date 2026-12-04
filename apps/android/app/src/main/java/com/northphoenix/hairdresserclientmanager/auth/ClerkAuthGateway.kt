@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.clerk.api.Clerk
 import com.clerk.api.ClerkConfigurationOptions
+import com.clerk.api.network.model.error.ClerkErrorResponse
 import com.clerk.api.network.serialization.ClerkResult
 import com.clerk.api.network.serialization.successOrNull
 import com.clerk.api.session.GetTokenOptions
@@ -12,6 +13,7 @@ import com.clerk.api.user.User
 import com.clerk.api.user.update
 import com.northphoenix.hairdresserclientmanager.BuildConfig
 import com.northphoenix.hairdresserclientmanager.data.ApiException
+import com.northphoenix.hairdresserclientmanager.data.TokenUnavailable
 import com.northphoenix.hairdresserclientmanager.data.isConnectionFailure
 import com.northphoenix.hairdresserclientmanager.ui.screens.SignInScreen
 import kotlinx.coroutines.CancellationException
@@ -94,7 +96,25 @@ class ClerkAuthGateway(
     }
 
     override suspend fun token(fresh: Boolean): String? =
-        askingAgainWhenDropped { Clerk.auth.getToken(GetTokenOptions(skipCache = fresh)).successOrNull() }
+        askingAgainWhenDropped {
+            val result = Clerk.auth.getToken(GetTokenOptions(skipCache = fresh))
+
+            // Why there is none, so that the request can tell the server (TokenNote): the server
+            // sees only that a request came without a token.
+            (result as? ClerkResult.Failure<*>)?.let { failure ->
+                throw TokenUnavailable(
+                    tokenFailureReason(
+                        sessionMissing = Clerk.session == null,
+                        providerCode = (failure.error as? ClerkErrorResponse)?.errors?.firstOrNull()?.code,
+                        httpStatus = failure.code,
+                        cause = failure.throwable,
+                    ),
+                    cause = failure.throwable,
+                )
+            }
+
+            result.successOrNull()
+        }
 
     override suspend fun signOut() {
         val thrown =
