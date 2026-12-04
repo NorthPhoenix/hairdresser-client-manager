@@ -68,7 +68,7 @@ class TrpcClient(
         val sent = if (isMutation) input else withQueryDefaults(input)
 
         return withContext(Dispatchers.IO) {
-            signIn.sending { token -> send(path, sent, isMutation, output, token) }
+            signIn.sendingWithNote { token, note -> send(path, sent, isMutation, output, token, note) }
         }
     }
 
@@ -83,7 +83,8 @@ class TrpcClient(
         }
     }
 
-    private suspend fun <T> send(path: String, input: JsonElement?, isMutation: Boolean, output: KSerializer<T>, token: String?): T {
+    /** [note] tells the server how the request came by its [token], when not simply as the kept one ([TokenNote]). */
+    private suspend fun <T> send(path: String, input: JsonElement?, isMutation: Boolean, output: KSerializer<T>, token: String?, note: String?): T {
         val url = "$baseUrl/$path".toHttpUrl().newBuilder().apply {
             if (!isMutation && input != null) {
                 addQueryParameter("input", input.toString())
@@ -93,6 +94,7 @@ class TrpcClient(
         val request = Request.Builder().url(url).tag(Sent::class.java, sent).apply {
             appHeaders.forEach { (name, value) -> header(name, value) }
             token?.let { header("Authorization", "Bearer $it") }
+            note?.let { header(TokenNote.HEADER, it) }
             if (isMutation) {
                 post((input?.toString() ?: "").toRequestBody(jsonMediaType))
             }

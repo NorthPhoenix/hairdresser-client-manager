@@ -1,5 +1,20 @@
 [
   {
+    "versionCode": 35,
+    "versionName": "1.33.0",
+    "date": "2026-12-04",
+    "notes": {
+      "ru": [
+        "Копирование услуг из прошлой записи больше не добавляет плату за выезд второй раз: у записи остаётся одна плата за выезд, а запись в салоне её не получает",
+        "Если изменить адрес клиента, его запланированные записи на дому получают новый адрес: на экране записи, в карточке и в тексте напоминания. Адрес, введённый только для одной записи, остаётся прежним"
+      ],
+      "en": [
+        "Copying Services from an earlier visit no longer adds the travel fee a second time: the Appointment keeps one travel fee, and an in-salon Appointment gets none",
+        "Changing a Client's address now updates their Scheduled at-home Appointments: on the Appointment screen, on its card and in the reminder text. An address typed for one Appointment only stays as it was"
+      ]
+    }
+  },
+  {
     "versionCode": 21,
     "versionName": "1.19.0",
     "date": "2026-11-15",

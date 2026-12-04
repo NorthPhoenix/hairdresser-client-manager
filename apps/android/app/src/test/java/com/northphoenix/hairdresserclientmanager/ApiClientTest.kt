@@ -235,6 +235,28 @@ class ApiClientTest {
     }
 
     @Test
+    fun `a request tells the server how it came by its token, and one with the kept token tells nothing`() = runTest {
+        val noted = Regex("""kept=none;kept_ms=\d+;fresh=ok;fresh_ms=\d+""")
+        val tokens = Tokens(kept = null) { "token-2" }
+        val signedIn = HcmApi(TrpcClient(server.url("/api/trpc").toString(), http, emptyMap(), SignInTokens(account = { "user-a" }, provider = tokens::token)))
+
+        enqueue("""{"result":{"data":[]}}""")
+        signedIn.listClients()
+        assertTrue(server.takeRequest().headers["X-App-Sign-In"].orEmpty().matches(noted))
+
+        // A refusal: the request sent again says how long it waited for the new token.
+        enqueue(REFUSED_SIGN_IN, code = 401)
+        enqueue("""{"result":{"data":[]}}""")
+        apiWith(Tokens(kept = "token-1") { "token-3" }).listClients()
+        assertNull(server.takeRequest().headers["X-App-Sign-In"])
+        assertTrue(server.takeRequest().headers["X-App-Sign-In"].orEmpty().matches(Regex("""retry_ms=\d+""")))
+
+        enqueue("""{"result":{"data":[]}}""")
+        api.listClients()
+        assertNull(server.takeRequest().headers["X-App-Sign-In"])
+    }
+
+    @Test
     fun `a request refused for its sign-in is sent once more with a token the provider has just issued`() = runTest {
         // No token: these tokens know of nobody signed in (this constructor), so the request goes
         // out without one.
@@ -889,7 +911,8 @@ class ApiClientTest {
             """{"result":{"data":[{"id":"src","primaryClientId":"bob","primaryClientName":"Bob Baker","participants":[""" +
                 """{"clientId":"bob","name":"Bob Baker","isPrimary":true},{"clientId":"anna","name":"Anna Avery"}],"services":[""" +
                 """{"id":"s1","clientId":"anna","name":"Anna Color","priceCents":12050},{"id":"s2","clientId":"bob","name":"Bob Fade","priceCents":4000}],""" +
-                """"startsAt":"2026-10-10T15:19:00.000Z","status":"completed","locationType":"inSalon","copyableServiceCount":1,"copyableClientIds":["anna"]}]}}""",
+                """"startsAt":"2026-10-10T15:19:00.000Z","status":"completed","locationType":"inSalon","copyableServiceCount":1,"copyableClientIds":["anna"],""" +
+                """"copyableServiceIds":["s1"]}]}}""",
         )
 
         val sources = api.completedSources("target-1")
@@ -899,6 +922,7 @@ class ApiClientTest {
         assertEquals("""{"targetAppointmentId":"target-1"}""", request.url.queryParameter("input"))
         assertEquals(1, sources.single().copyableServiceCount)
         assertEquals(listOf("anna"), sources.single().copyableClientIds)
+        assertEquals(listOf("s1"), sources.single().copyableServiceIds)
     }
 
     @Test

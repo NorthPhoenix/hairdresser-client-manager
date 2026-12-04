@@ -262,6 +262,32 @@ function createStore(initial: Partial<State>) {
             );
         }
       ),
+      // The Appointments at a Client's address that follow a new one: each of the OR's options is
+      // a set of fields that all have to match.
+      updateMany: vi.fn(
+        async ({
+          where,
+          data
+        }: {
+          where: Pick<Appointment, "stylistId" | "primaryClientId" | "status" | "locationType"> & { OR: Partial<Appointment>[] };
+          data: Partial<Appointment>;
+        }) => {
+          const rows = state.appointments.filter(
+            (row) =>
+              row.stylistId === where.stylistId &&
+              row.primaryClientId === where.primaryClientId &&
+              row.status === where.status &&
+              row.locationType === where.locationType &&
+              where.OR.some((option) => Object.entries(option).every(([field, value]) => row[field as keyof Appointment] === value))
+          );
+
+          for (const row of rows) {
+            Object.assign(row, data);
+          }
+
+          return { count: rows.length };
+        }
+      ),
       update: vi.fn(async ({ where, data }: { where: { id: string }; data: Partial<Appointment> }) => {
         fail("appointment.update");
         const row = state.appointments.find((candidate) => candidate.id === where.id)!;
@@ -1049,5 +1075,105 @@ describe("clientProfile.merge with Families", () => {
     await expect(caller(store).clientProfile.merge({ keepId: "client_a", removeId: "client_b" })).rejects.toThrow();
     expect(store.state.clients).toEqual(initial.clients);
     expect(store.state.families).toEqual(initial.families);
+  });
+});
+
+describe("a Client's new address and the bookings at it", () => {
+  const atHome = { status: "scheduled", locationType: "atHome" } as const;
+  const places = (store: ReturnType<typeof createStore>) =>
+    store.state.appointments.map((row) => [row.id, row.locationAddress, row.locationAddressIsCustom]);
+
+  it("moves the Client's Scheduled at-home Appointments at their address to the new one, and nothing else", async () => {
+    const store = createStore({
+      clients: [client("client_a", { address: "1 Elm St" }), client("client_b", { address: "1 Elm St" })],
+      appointments: [
+        appointment("appointment_1", "client_a", { ...atHome, locationAddress: "1 Elm St" }),
+        // Happened there: it stays where it was.
+        appointment("appointment_2", "client_a", { status: "completed", locationType: "atHome", locationAddress: "1 Elm St" }),
+        // At an address the Stylist typed for it.
+        appointment("appointment_3", "client_a", { ...atHome, locationAddress: "77 Lake Rd", locationAddressIsCustom: true }),
+        appointment("appointment_4", "client_a", { status: "scheduled" }),
+        // At the home of another Client, the primary one, who lives at the same address.
+        appointment("appointment_5", "client_b", { ...atHome, locationAddress: "1 Elm St" }),
+        // From before the flag: at the Client's address, and at one typed for it.
+        appointment("appointment_6", "client_a", { ...atHome, locationAddress: "1 Elm St", locationAddressIsCustom: null }),
+        appointment("appointment_7", "client_a", { ...atHome, locationAddress: "9 Bay St", locationAddressIsCustom: null }),
+        appointment("appointment_8", "client_a", { status: "canceled", locationType: "atHome", locationAddress: "1 Elm St" }),
+        // From before the flag, made while the Client had no address: not at one typed for it either.
+        appointment("appointment_9", "client_a", { ...atHome, locationAddress: "", locationAddressIsCustom: null })
+      ]
+    });
+
+    await store.caller().clientProfile.save({ id: "client_a", name: "client_a", address: "5 Pine St" });
+
+    expect(places(store)).toEqual([
+      ["appointment_1", "5 Pine St", false],
+      ["appointment_2", "1 Elm St", false],
+      ["appointment_3", "77 Lake Rd", true],
+      ["appointment_4", "500 Salon Ave", false],
+      ["appointment_5", "1 Elm St", false],
+      ["appointment_6", "5 Pine St", false],
+      ["appointment_7", "9 Bay St", null],
+      ["appointment_8", "1 Elm St", false],
+      ["appointment_9", "5 Pine St", false]
+    ]);
+  });
+
+  it("gives a Client's first address to the bookings at their home that had none, and takes a removed one off them until the next", async () => {
+    const store = createStore({
+      clients: [client("client_a")],
+      appointments: [
+        appointment("appointment_1", "client_a", { ...atHome, locationAddress: "" }),
+        appointment("appointment_2", "client_a", { ...atHome, locationAddress: null, locationAddressIsCustom: null })
+      ]
+    });
+    const caller = store.caller();
+
+    await caller.clientProfile.save({ id: "client_a", name: "client_a", address: "5 Pine St" });
+    expect(places(store)).toEqual([
+      ["appointment_1", "5 Pine St", false],
+      ["appointment_2", "5 Pine St", false]
+    ]);
+
+    await caller.clientProfile.save({ id: "client_a", name: "client_a", address: "" });
+    expect(places(store)).toEqual([
+      ["appointment_1", "", false],
+      ["appointment_2", "", false]
+    ]);
+
+    await caller.clientProfile.save({ id: "client_a", name: "client_a", address: "5 Pine St" });
+    expect(places(store).map(([, address]) => address)).toEqual(["5 Pine St", "5 Pine St"]);
+  });
+
+  it("gives the kept Client's own bookings at home the address they take from the removed Client in a merge", async () => {
+    const store = createStore({
+      clients: [client("client_a"), client("client_b", { address: "10 Oak St" })],
+      appointments: [
+        appointment("appointment_1", "client_a", { ...atHome, locationAddress: "" }),
+        appointment("appointment_2", "client_a", { ...atHome, locationAddress: "77 Lake Rd", locationAddressIsCustom: true })
+      ],
+      participants: [
+        { id: "participant_1", appointmentId: "appointment_1", clientId: "client_a", createdAt: new Date(1) },
+        { id: "participant_2", appointmentId: "appointment_2", clientId: "client_a", createdAt: new Date(1) }
+      ]
+    });
+
+    await store.caller().clientProfile.merge({ keepId: "client_a", removeId: "client_b" });
+
+    expect(places(store)).toEqual([
+      ["appointment_1", "10 Oak St", false],
+      ["appointment_2", "77 Lake Rd", true]
+    ]);
+  });
+
+  it("leaves another Stylist's bookings alone", async () => {
+    const store = createStore({
+      clients: [client("client_a", { address: "1 Elm St" })],
+      appointments: [appointment("appointment_1", "client_a", { ...atHome, stylistId: "stylist_2", locationAddress: "1 Elm St" })]
+    });
+
+    await store.caller().clientProfile.save({ id: "client_a", name: "client_a", address: "5 Pine St" });
+
+    expect(places(store)).toEqual([["appointment_1", "1 Elm St", false]]);
   });
 });

@@ -19,6 +19,7 @@ import { Readable } from "node:stream";
 import {
   appointmentPhotoFiles,
   appRouter,
+  appSignInFields,
   appVersionFromHeaders,
   authorizePhotoUpload,
   createPublishedReleaseReader,
@@ -273,6 +274,9 @@ async function handle(request: Request): Promise<Response> {
   annotate(requestFields(request.headers));
 
   if (url.pathname.startsWith("/api/trpc")) {
+    // As apps/web/app/api/trpc/[trpc]/route.ts does.
+    annotate(appSignInFields(request.headers));
+
     return fetchRequestHandler({
       endpoint: "/api/trpc",
       req: request,

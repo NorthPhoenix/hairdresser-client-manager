@@ -3,6 +3,7 @@ package com.northphoenix.hairdresserclientmanager.auth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.northphoenix.hairdresserclientmanager.data.ApiException
+import com.northphoenix.hairdresserclientmanager.data.TOKEN_REQUEST_DROPPED
 import com.northphoenix.hairdresserclientmanager.domain.OneLine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -65,10 +66,12 @@ interface AuthGateway {
     }
 
     /**
-     * Session token sent as `Authorization: Bearer <token>`, or null when signed out or when the
-     * provider gave none. [fresh] asks the provider's servers for a new one instead of taking the
-     * one it keeps, as for a request that got no kept token or that the server refused for its
-     * sign-in (see `SignInTokens`).
+     * Session token sent as `Authorization: Bearer <token>`. [fresh] asks the provider's servers
+     * for a new one instead of taking the one it keeps, as for a request that got no kept token
+     * or that the server refused for its sign-in (see `SignInTokens`). Without one, when signed
+     * out or when the provider gave none, it returns null or throws a `TokenUnavailable` that
+     * says why (Clerk's does, also when signed out), which an API request tells the server
+     * (`TokenNote`). So it is no test of whether someone is signed in: [state] is.
      */
     suspend fun token(fresh: Boolean): String?
 
@@ -116,6 +119,6 @@ internal suspend fun <T> askingAgainWhenDropped(ask: suspend () -> T): T {
         ask()
     } catch (error: CancellationException) {
         currentCoroutineContext().ensureActive()
-        throw ApiException("The sign-in provider dropped the token request.", code = "TOKEN_REQUEST_DROPPED", cause = error)
+        throw ApiException("The sign-in provider dropped the token request.", code = TOKEN_REQUEST_DROPPED, cause = error)
     }
 }

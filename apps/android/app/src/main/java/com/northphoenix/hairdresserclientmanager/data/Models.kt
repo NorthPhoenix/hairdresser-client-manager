@@ -277,6 +277,11 @@ data class Appointment(
     val copyableServiceCount: Int = 0,
     /** Only in that list too: the Clients whose Services are copied, those attached to both Appointments. */
     val copyableClientIds: List<String> = emptyList(),
+    /**
+     * Only in that list too: the Services a copy from this one adds, which leave out its Travel
+     * Fee. Null from a server older than the field.
+     */
+    val copyableServiceIds: List<String>? = null,
 )
 
 /** What the app reads of the reply of `appointment.copyServices`: how many Services the copy added. */

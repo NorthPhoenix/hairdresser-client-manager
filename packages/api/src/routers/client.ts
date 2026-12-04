@@ -2,7 +2,7 @@ import { annotate, increment, recordError, traced } from "@hcm/telemetry";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { addedOrder } from "../addedOrder";
-import { getClientAddress, getPrimaryClientChange, hasCustomAddress } from "../appointmentLocation";
+import { followClientAddress, getClientAddress, getPrimaryClientChange, hasCustomAddress } from "../appointmentLocation";
 import type { Db } from "../context";
 import { dissolveIfAlone, leaveFamily, storedRole } from "../family";
 import {
@@ -886,6 +886,10 @@ export const clientRouter = createTRPCRouter({
       }
     });
 
+    if (changedFields.includes("address")) {
+      await followClientAddress(ctx.db, ctx.stylist.id, existingClient.id, existingClient.address ?? "", data.address);
+    }
+
     return toClientOutput(await withReferrer(ctx.db, client));
   }),
   // Under the Stylist lock, so two requests at once cannot both find no active Profile Share and
@@ -1373,6 +1377,9 @@ export const clientRouter = createTRPCRouter({
           : {})
       }
     });
+
+    // The kept Client's own bookings at home, before the removed Client's are moved to them.
+    await followClientAddress(ctx.db, ctx.stylist.id, kept.id, kept.address ?? "", filled(kept.address, removed.address));
 
     // One person in two Families makes them one: the removed Client's goes into the kept Client's.
     if (kept.familyId && removed.familyId && kept.familyId !== removed.familyId) {
