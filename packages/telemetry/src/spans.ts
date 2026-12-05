@@ -100,6 +100,34 @@ function remove(attributes: Attributes, key: string) {
   delete (attributes as Record<string, unknown>)[key];
 }
 
+// A route's root span as Next.js names it when it has no route to go by: the method and the file
+// of the route or the page in the app directory (`GET /api/trpc/[trpc]/route`, `GET /page`).
+const routeFileName = /^[A-Z]+ ((?:\/[^\s/?#]+)*)\/(?:route|page)$/;
+
+/**
+ * The route pattern of a request's root span that names none, from its name. On Vercel, Next.js
+ * calls a route's handler directly, and its root span gets no `next.route` to copy into
+ * `http.route`; the span keeps the name of the route's file instead (`GET /api/trpc/[trpc]/route`).
+ * The pattern is that file's folder, as Next.js makes it (`normalizeAppPath`): route groups
+ * (`(group)`) and parallel routes (`@slot`) are not part of it, and the app's root is `/`. Only a
+ * name that ends in such a file: never a path that a request asked for. Undefined otherwise.
+ */
+function routeOfUnroutedRoot(span: EndingSpan): string | undefined {
+  if (span.attributes["next.span_type"] !== "BaseServer.handleRequest") {
+    return undefined;
+  }
+
+  const folder = routeFileName.exec(span.name)?.[1];
+
+  if (folder === undefined) {
+    return undefined;
+  }
+
+  const segments = folder.split("/").filter((segment) => segment.length > 0 && !(segment.startsWith("(") && segment.endsWith(")")) && !segment.startsWith("@"));
+
+  return cleanString(`/${segments.join("/")}`, 100);
+}
+
 /**
  * Cleans a span that is ending, in place: paths become the route pattern (or go), addresses keep
  * their scheme and host, an outgoing call is named by its host, and exception messages and the
@@ -112,7 +140,14 @@ export function sanitizeSpan(span: EndingSpan): void {
     return;
   }
 
-  const route = stringAttribute(attributes, "http.route", "next.route");
+  const namedRoute = stringAttribute(attributes, "http.route", "next.route");
+  const route = namedRoute ?? routeOfUnroutedRoot(span);
+
+  if (namedRoute === undefined && route !== undefined) {
+    // As Next.js does once it knows the route (`next start`): the route on the span, and in its name.
+    span.setAttribute("http.route", route);
+    span.updateName(`${span.name.slice(0, span.name.indexOf(" "))} ${route}`);
+  }
 
   for (const key of pathAttributes) {
     const value = attributes[key];
