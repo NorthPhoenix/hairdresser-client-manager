@@ -110,17 +110,31 @@ const routeFileName = /^[A-Z]+ ((?:\/[^\s/?#]+)*)\/(?:route|page)$/;
  * `http.route`; the span keeps the name of the route's file instead (`GET /api/trpc/[trpc]/route`).
  * The pattern is that file's folder, as Next.js makes it (`normalizeAppPath`): route groups
  * (`(group)`) and parallel routes (`@slot`) are not part of it, and the app's root is `/`. Only a
- * name that ends in such a file: never a path that a request asked for. Undefined otherwise.
+ * name that ends in such a file, and not one that is the path the request asked for, as far as
+ * the span's own path attributes tell (Next.js 16 never names the span by that path; if a version
+ * did, a request for `/profile-shares/<token>/page` would otherwise put its token in the route).
+ * Undefined otherwise.
  */
 function routeOfUnroutedRoot(span: EndingSpan): string | undefined {
   if (span.attributes["next.span_type"] !== "BaseServer.handleRequest") {
     return undefined;
   }
 
-  const folder = routeFileName.exec(span.name)?.[1];
+  const match = routeFileName.exec(span.name);
+  const folder = match?.[1];
 
-  if (folder === undefined) {
+  if (match === null || folder === undefined) {
     return undefined;
+  }
+
+  const file = span.name.slice(span.name.indexOf(" ") + 1);
+
+  for (const key of pathAttributes) {
+    const value = span.attributes[key];
+
+    if (typeof value === "string" && value.split(/[?#]/)[0]?.replace(/\/+$/, "") === file) {
+      return undefined;
+    }
   }
 
   const segments = folder.split("/").filter((segment) => segment.length > 0 && !(segment.startsWith("(") && segment.endsWith(")")) && !segment.startsWith("@"));

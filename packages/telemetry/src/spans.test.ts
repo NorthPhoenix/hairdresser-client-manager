@@ -160,11 +160,13 @@ describe("a route's root span on Vercel, which names no route", () => {
     unroutedRoot(tracer, "GET /(share)/@modal/profile-shares/[token]/page", `/profile-shares/${token}`);
     unroutedRoot(tracer, "GET /page", "/");
     unroutedRoot(tracer, "POST /api/uploadthing/route", "/api/uploadthing?actionType=upload&slug=appointmentPhoto");
+    unroutedRoot(tracer, "GET /_not-found/page", "/some/missing/path");
 
     expect(events().map((event) => [event.name, event["http.route"]])).toEqual([
       ["GET /profile-shares/[token]", "/profile-shares/[token]"],
       ["GET /", "/"],
-      ["POST /api/uploadthing", "/api/uploadthing"]
+      ["POST /api/uploadthing", "/api/uploadthing"],
+      ["GET /_not-found", "/_not-found"]
     ]);
     expect(JSON.stringify(events())).not.toContain(token);
   });
@@ -176,7 +178,11 @@ describe("a route's root span on Vercel, which names no route", () => {
     // A name that is a path a request asked for, not a file of the app.
     unroutedRoot(tracer, `GET /profile-shares/${token}`, `/profile-shares/${token}`);
     unroutedRoot(tracer, "GET /profile-shares/route?x=1", "/profile-shares/route?x=1");
+    // The path of the request, though it ends like a file of a page (no name Next.js 16 gives).
+    unroutedRoot(tracer, `GET /profile-shares/${token}/page`, `/profile-shares/${token}/page?lang=en`);
+    unroutedRoot(tracer, `GET /profile-shares/${token}/route`, `/profile-shares/${token}/route/`);
 
+    expect(events()).toHaveLength(4);
     for (const event of events()) {
       expect(event).not.toHaveProperty("http.route");
     }
@@ -186,7 +192,7 @@ describe("a route's root span on Vercel, which names no route", () => {
     }
   });
 
-  it("keeps the route Next.js named, and leaves spans that are not a request's root alone", () => {
+  it("keeps the route Next.js named, and leaves spans of another kind alone", () => {
     const { spans, exporter } = snapshotExporter();
     const { tracer, events } = setUpTelemetry({ exporter });
 
