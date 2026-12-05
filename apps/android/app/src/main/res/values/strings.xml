@@ -80,6 +80,8 @@
     <string name="appointment_service_name_label">Service</string>
     <string name="appointment_service_note_label">Service note</string>
     <string name="appointment_service_price_label">Price</string>
+    <string name="appointment_service_replace_kept">The replacement was added, but “%1$s” could not be deleted. If it is still in the Appointment, delete it by hand.</string>
+    <string name="appointment_service_replaced">Service replaced.</string>
     <string name="appointment_service_saved">Service added.</string>
     <string name="appointment_service_total">Services total</string>
     <string name="appointment_service_updated">Service saved.</string>
@@ -272,6 +274,12 @@
     <string name="remove_client_confirm">Remove</string>
     <string name="remove_client_confirm_body">%1$s will no longer be in this Appointment.</string>
     <string name="remove_client_from_appointment">Remove from Appointment</string>
+    <string name="replace_appointment_service">Replace…</string>
+    <string name="replace_appointment_service_instead">Instead of: %1$s</string>
+    <string name="replace_appointment_service_loses">Deleted with it: %1$s</string>
+    <string name="replace_appointment_service_loses_formulas">Color Formulas</string>
+    <string name="replace_appointment_service_loses_note">its note</string>
+    <string name="replace_appointment_service_title">Replace Service</string>
     <string name="remove_primary_client_confirm_body">%1$s will no longer be in this Appointment. Another of its Clients becomes the primary one.</string>
     <string name="restore_primary_client">Add primary Client back</string>
     <string name="retry">Try again</string>
@@ -431,6 +439,10 @@
     <plurals name="add_services_count">
         <item quantity="one">Add %d Service</item>
         <item quantity="other">Add %d Services</item>
+    </plurals>
+    <plurals name="replace_services_count">
+        <item quantity="one">Replace with %d Service</item>
+        <item quantity="other">Replace with %d Services</item>
     </plurals>
     <plurals name="appointment_photos_not_saved">
         <item quantity="one">The photo wasn\'t saved.</item>

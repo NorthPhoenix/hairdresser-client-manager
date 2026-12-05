@@ -121,6 +121,7 @@ class SavedStateTest {
             DetailSheet.AddClient,
             DetailSheet.AddService(),
             DetailSheet.AddService(clientId = "client-1"),
+            DetailSheet.ReplaceService(serviceId = "service-1"),
             DetailSheet.CopyServices,
             DetailSheet.Edit,
             DetailSheet.Service(serviceId = "service-1"),
@@ -142,6 +143,7 @@ class SavedStateTest {
         assertNull(DetailSheet.Saver.saved(null))
         assertNull(DetailSheet.Saver.restore(listOf("formula")))
         assertNull(DetailSheet.Saver.restore(listOf("service")))
+        assertNull(DetailSheet.Saver.restore(listOf("replaceService")))
         assertNull(DetailSheet.Saver.restore(listOf("somethingElse", "id")))
 
         assertNull(MenuEditor.Saver.saved(null))
