@@ -70,7 +70,7 @@ class CalendarSyncTest {
 
         override fun events(calendarId: Long): List<CalendarEventRow> {
             if (!access) throw SecurityException()
-            return events.map { (id, event) -> CalendarEventRow(id, event.appointmentId) } + foreign.map { CalendarEventRow(it, null) }
+            return events.map { (id, event) -> CalendarEventRow(id, event.appointmentId, event.startMillis) } + foreign.map { CalendarEventRow(it, null) }
         }
 
         override fun insert(calendarId: Long, event: MirrorEvent): Long {
@@ -120,7 +120,16 @@ class CalendarSyncTest {
             locationType = LocationType.IN_SALON,
         )
 
-    private class Fixture(val phone: FakePhone, val store: MemoryStore, val sync: CalendarSync, val server: MutableList<Appointment>, var fetches: Int = 0, var failFetch: Boolean = false)
+    private class Fixture(
+        val phone: FakePhone,
+        val store: MemoryStore,
+        val sync: CalendarSync,
+        val server: MutableList<Appointment>,
+        var fetches: Int = 0,
+        var failFetch: Boolean = false,
+        /** Runs once, as the next mirroring loads the Appointments. */
+        var duringFetch: (() -> Unit)? = null,
+    )
 
     private fun TestScope.fixture(vararg appointments: Appointment): Fixture {
         val phone = FakePhone()
@@ -137,6 +146,7 @@ class CalendarSyncTest {
             scope,
             fetch = { start, _ ->
                 fixture.fetches++
+                fixture.duringFetch?.also { fixture.duringFetch = null }?.invoke()
                 if (fixture.failFetch) throw ApiException("offline", isNetwork = true)
                 server.filter { !Instant.parse(it.startsAt).isBefore(start) }
             },
@@ -321,6 +331,85 @@ class CalendarSyncTest {
 
         assertNull(f.sync.state.value.connection)
         assertEquals(1, f.phone.events.size)
+    }
+
+    @Test
+    fun `connecting the calendar again leaves the events that start before it`() = runTest {
+        val f = connected(
+            appointment("a1"),
+            appointment("a2", name = "Миша", startsAt = "2026-11-20T15:00:00Z"),
+            appointment("a3", name = "Оля", startsAt = "2026-11-21T15:00:00Z"),
+            appointment("a4", name = "Вика", startsAt = "2026-11-13T15:00:00Z"),
+        )
+        val before = f.phone.events.toMap()
+
+        // a1 is completed, the calendar is disconnected, and a3 ahead and a4 behind are canceled meanwhile.
+        now = Instant.parse("2026-11-15T18:00:00Z")
+        f.server[0] = appointment("a1", status = AppointmentStatus.COMPLETED)
+        f.sync.disconnect()
+        f.server[2] = appointment("a3", name = "Оля", startsAt = "2026-11-21T15:00:00Z", status = AppointmentStatus.CANCELED)
+        f.server[3] = appointment("a4", name = "Вика", startsAt = "2026-11-13T15:00:00Z", status = AppointmentStatus.CANCELED)
+        f.sync.connect(f.phone.calendars.first())
+        advanceUntilIdle()
+
+        // The events that start before the new connection stay as they were, a4's too: nothing before it is mirrored.
+        // a2 ahead is taken over, not written twice; a3's event goes.
+        assertEquals(listOf("Наташа", "Миша", "Вика"), f.phone.titles())
+        before.filterValues { it.appointmentId in setOf("a1", "a4") }.forEach { (id, event) -> assertEquals(event, f.phone.events[id]) }
+        assertEquals(4, f.phone.inserts)
+        assertEquals(setOf("a2"), f.store.written.keys)
+        assertNull(f.sync.state.value.problem)
+    }
+
+    @Test
+    fun `a mirroring of the earlier connection that ends after connecting again leaves the new connection its own`() = runTest {
+        val f = connected(appointment("a1"))
+        val event = f.phone.events.entries.single().toPair()
+
+        // a1 is over. The app is opened, and while that mirroring loads, the calendar is disconnected and connected again.
+        now = Instant.parse("2026-11-15T18:00:00Z")
+        f.duringFetch = {
+            f.sync.disconnect()
+            f.sync.connect(f.phone.calendars.first())
+        }
+        f.sync.syncSoon()
+        advanceUntilIdle()
+
+        // The earlier connection's mirroring wrote nothing into the new one, which then left a1's event as it was.
+        assertEquals(event.second, f.phone.events[event.first])
+        assertEquals(Instant.parse("2026-11-15T18:00:00Z"), f.store.connection?.connectedAt)
+        assertTrue(f.store.written.isEmpty())
+        assertEquals(0, f.store.lastSync?.second)
+    }
+
+    @Test
+    fun `a mirroring whose calendar is disconnected while it loads leaves the calendar alone`() = runTest {
+        val f = connected(appointment("a1"))
+        val events = f.phone.events.toMap()
+
+        f.server += appointment("a2", name = "Миша")
+        f.server.removeAt(0)
+        f.duringFetch = { f.sync.disconnect() }
+        f.sync.syncSoon()
+        advanceUntilIdle()
+
+        assertEquals(events, f.phone.events.toMap())
+        assertNull(f.store.connection)
+        assertTrue(f.store.written.isEmpty())
+        assertNull(f.store.lastSync)
+        assertNull(f.sync.state.value.connection)
+    }
+
+    @Test
+    fun `an Appointment moved to before the connection loses the event this connection wrote`() = runTest {
+        val f = connected(appointment("a1"))
+
+        f.server[0] = appointment("a1", startsAt = "2026-11-09T15:00:00Z")
+        f.sync.syncSoon()
+        advanceUntilIdle()
+
+        assertTrue(f.phone.events.isEmpty())
+        assertTrue(f.store.written.isEmpty())
     }
 
     @Test
