@@ -312,6 +312,10 @@ class CalendarSync(
         } catch (_: Exception) {
             return CalendarProblem.SERVER
         }
+        // The calendar was disconnected, or connected again, while the Appointments loaded: this mirroring is of a connection that has ended.
+        if (!isCurrent(connection)) {
+            return null
+        }
         // An event needs a timezone the phone knows. One it does not know is shown in the phone's own everywhere in the app (see [zoneOrSystem]).
         val desired = CalendarMirror.events(appointments, connection.connectedAt, zoneOrSystem(stylist.timezone).id, words(stylist.language))
 

@@ -383,6 +383,24 @@ class CalendarSyncTest {
     }
 
     @Test
+    fun `a mirroring whose calendar is disconnected while it loads leaves the calendar alone`() = runTest {
+        val f = connected(appointment("a1"))
+        val events = f.phone.events.toMap()
+
+        f.server += appointment("a2", name = "Миша")
+        f.server.removeAt(0)
+        f.duringFetch = { f.sync.disconnect() }
+        f.sync.syncSoon()
+        advanceUntilIdle()
+
+        assertEquals(events, f.phone.events.toMap())
+        assertNull(f.store.connection)
+        assertTrue(f.store.written.isEmpty())
+        assertNull(f.store.lastSync)
+        assertNull(f.sync.state.value.connection)
+    }
+
+    @Test
     fun `an Appointment moved to before the connection loses the event this connection wrote`() = runTest {
         val f = connected(appointment("a1"))
 
