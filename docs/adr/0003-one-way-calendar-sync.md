@@ -42,7 +42,7 @@ Mirrored events include the names of the Services, the other Clients of a group 
 
 Calendar sync failures are non-blocking: the Appointment remains saved in the app. When the phone cannot mirror for a reason the Stylist can fix (calendar access was taken away, the calendar is gone from the phone), Home and the Calendar Integration screen say what to do. A failure that passes on its own, such as no connection to the server, is retried on the next change or opening.
 
-Disconnecting stops the mirroring and leaves the events that were mirrored in the calendar.
+Disconnecting stops the mirroring and leaves the events that were mirrored in the calendar. Connecting again, to the same calendar or after the app was installed again, starts a new connection, which mirrors nothing from before it: the events of an earlier connection that start before the new one are left as they are, also those of Appointments canceled or deleted meanwhile; an Appointment it mirrors takes over its event by the tag, wherever that event starts; and an event from the new connection on whose Appointment was canceled or deleted meanwhile is deleted.
 
 ## Consequences
 

@@ -49,7 +49,7 @@ interface PhoneCalendarStore {
     /** Makes the phone keep and sync the events of a calendar. */
     fun keepSyncing(calendarId: Long)
 
-    /** The events of a calendar that are not deleted, with the Appointment the tag of each names. */
+    /** The events of a calendar that are not deleted, with the Appointment the tag of each names and when each starts. */
     fun events(calendarId: Long): List<CalendarEventRow>
 
     /** Writes [event] into the calendar and returns its row. */
@@ -230,7 +230,8 @@ class CalendarSync(
 
     /**
      * Connects [calendar] for the Stylist signed in now: from now on her Appointments are mirrored
-     * into it, starting with those that start from now. A new connection starts with no events written.
+     * into it, starting with those that start from now. A new connection starts with no events written;
+     * the events an earlier connection to the same calendar wrote that start before now stay as they are.
      */
     fun connect(calendar: PhoneCalendar) {
         val current = stylist ?: return
@@ -300,7 +301,7 @@ class CalendarSync(
         }
 
         // The phone may have made it a row of another number, after its account was added again; its name may have been changed in Google.
-        if (calendar.id != connection.calendarId || calendar.name != connection.calendarName || calendar.accountName != connection.accountName) {
+        if ((calendar.id != connection.calendarId || calendar.name != connection.calendarName || calendar.accountName != connection.accountName) && isCurrent(connection)) {
             store.connection = connection.copy(calendarId = calendar.id, calendarName = calendar.name, accountName = calendar.accountName)
         }
 
@@ -320,7 +321,7 @@ class CalendarSync(
             }
 
             val written = store.written
-            val steps = CalendarMirror.plan(desired, written, phone.events(calendar.id))
+            val steps = CalendarMirror.plan(desired, written, phone.events(calendar.id), connection.connectedAt)
             val result = written.toMutableMap()
 
             try {
@@ -341,15 +342,24 @@ class CalendarSync(
                 // Every event of the app's that is not one of these was deleted, or was gone already.
                 result.keys.retainAll(desired.map { it.appointmentId }.toSet())
             } finally {
-                // Also what was done before a failure, so the next mirroring does not write it twice.
-                store.written = result
+                // Also what was done before a failure, so the next mirroring does not write it twice. Not into a connection
+                // made while this ran: that one starts with nothing written, and would take these events for its own.
+                if (isCurrent(connection)) {
+                    store.written = result
+                }
             }
         }
-        store.lastSync = clock() to desired.size
+        if (isCurrent(connection)) {
+            store.lastSync = clock() to desired.size
+        }
 
         // The events are on the phone now. Whether they reach Google is Android's sync, which may be turned off.
         return if (withContext(io) { phone.autoSync() }) null else CalendarProblem.AUTO_SYNC_OFF
     }
+
+    /** Whether [connection] is still the one the phone has: not ended, nor replaced by another one, while a mirroring ran. */
+    private fun isCurrent(connection: CalendarConnection): Boolean =
+        store.connection?.let { it.stylistId == connection.stylistId && it.connectedAt == connection.connectedAt } == true
 
     /** The connected calendar on the phone: by its row, else by its address in Google. */
     private fun find(connection: CalendarConnection): Found {
