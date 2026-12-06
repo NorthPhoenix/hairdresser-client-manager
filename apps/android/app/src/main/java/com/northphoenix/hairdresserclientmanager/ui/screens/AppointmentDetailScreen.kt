@@ -58,6 +58,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -127,6 +128,7 @@ import com.northphoenix.hairdresserclientmanager.domain.UnsavedInput
 import com.northphoenix.hairdresserclientmanager.i18n.label
 import com.northphoenix.hairdresserclientmanager.i18n.messageRes
 import com.northphoenix.hairdresserclientmanager.state.AppViewModel
+import com.northphoenix.hairdresserclientmanager.state.FailedTexts
 import com.northphoenix.hairdresserclientmanager.state.LoadState
 import com.northphoenix.hairdresserclientmanager.state.PhotoUpload
 import com.northphoenix.hairdresserclientmanager.state.Read
@@ -353,11 +355,14 @@ private fun AppointmentDetail(
     // A text that is being saved is the Appointment's already, so it is not unsaved. When the save
     // fails the Appointment goes back, the text stays in its field, and it is unsaved again.
     // What is typed into a field while its save is on its way stays there when the save is answered, and is unsaved then.
-    var noteDraft by rememberDraft(appointment.id, saved = saved.note, shown = appointment.note, text = { it }, after = UnsavedInput::noteDraft)
+    // A save that failed after this screen was closed left its text with the ViewModel: the field starts from it, unsaved.
+    val failed = rememberFailedTexts(viewModel, appointment.id)
+    var noteDraft by rememberDraft(appointment.id, saved = saved.note, shown = appointment.note, kept = failed.note, text = { it }, after = UnsavedInput::noteDraft)
     var finalTotalDraft by rememberDraft(
         appointment.id,
         saved = saved.finalTotalCentsOverride,
         shown = appointment.finalTotalCentsOverride,
+        kept = failed.finalTotal,
         text = { it?.let(Money::centsToPrice).orEmpty() },
         after = UnsavedInput::finalTotalDraft,
     )
@@ -1117,7 +1122,8 @@ private fun WarningCard(
 
 /**
  * The text of an inline field of the Appointment, whose value is a [T] and is written as [text].
- * It starts from what the Appointment shows ([shown]). Text that differs from that is kept in
+ * It starts from what the Appointment shows ([shown]), or from [kept], the text of a save that
+ * failed after the screen was closed (see [FailedTexts]). Text that differs from [shown] is kept in
  * saved state, so it survives Android recreating the screen; an untouched field is not kept and
  * shows what is saved by then.
  *
@@ -1134,6 +1140,7 @@ private fun <T> rememberDraft(
     appointmentId: String,
     saved: T,
     shown: T,
+    kept: String?,
     text: (T) -> String,
     after: (draft: String, shownBefore: T, shown: T) -> String,
 ): MutableState<String> {
@@ -1146,7 +1153,7 @@ private fun <T> rememberDraft(
         saved,
         saver = Saver<MutableState<String>, String>(save = { draft -> draft.value.takeIf { it != shownText } }, restore = { mutableStateOf(it) }),
     ) {
-        mutableStateOf(before.last?.let { (field, shownBefore) -> after(field.value, shownBefore, shown) } ?: shownText)
+        mutableStateOf(before.last?.let { (field, shownBefore) -> after(field.value, shownBefore, shown) } ?: kept ?: shownText)
     }
 
     SideEffect { before.last = draft to shown }
@@ -1156,6 +1163,35 @@ private fun <T> rememberDraft(
 
 /** What [rememberDraft] had the last time it ran: the field, and what the Appointment showed then. Null before the first time. */
 private class DraftBefore<T>(var last: Pair<MutableState<String>, T>? = null)
+
+/**
+ * The texts that failed saves of [appointmentId]'s note and custom total left while no screen of it
+ * was open, handed over once as this screen opens. From then until it closes, a save that fails
+ * leaves its text in this screen's field instead (see [FailedTexts]).
+ */
+@Composable
+private fun rememberFailedTexts(viewModel: AppViewModel, appointmentId: String): FailedTexts.Kept =
+    remember(viewModel, appointmentId) { OpenAppointmentScreen(viewModel, appointmentId) }.kept
+
+/** Open from the moment it is made, in the composition, so no failure falls between handing over and opening. */
+private class OpenAppointmentScreen(private val viewModel: AppViewModel, private val appointmentId: String) : RememberObserver {
+    val kept = viewModel.appointmentScreenOpened(appointmentId)
+    private var closed = false
+
+    override fun onRemembered() = Unit
+
+    override fun onForgotten() = close(unused = null)
+
+    // The composition that made it was never shown: what it was handed is kept again.
+    override fun onAbandoned() = close(unused = kept)
+
+    private fun close(unused: FailedTexts.Kept?) {
+        if (!closed) {
+            closed = true
+            viewModel.appointmentScreenClosed(appointmentId, unused)
+        }
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

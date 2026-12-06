@@ -421,6 +421,9 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
     private val photoCategoryChanges = LatestWins<String, PhotoCategory>()
     private val shareChoiceChanges = LatestWins<String, Boolean>()
 
+    /** The note and the custom total of Appointments whose save failed after their screen was closed (see [FailedTexts]). */
+    private val failedTexts = FailedTexts(savedState)
+
     /** The photos on their way to the server: kept on the device and sent one at a time until the server has them (see [PhotoUploads]). */
     private val photos = PhotoUploads(
         viewModelScope,
@@ -925,6 +928,7 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
     private fun forgetAppointment(id: String) {
         appointmentReads.forget(id)
         overlaps.gone(id)
+        failedTexts.forget(id)
     }
 
     /**
@@ -1296,6 +1300,7 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
     private fun forgetDevice() {
         photos.forget()
         keptStylist.kept = null
+        failedTexts.clear()
         viewModelScope.launch {
             // Also when the app is going away.
             withContext(NonCancellable + Dispatchers.IO) {
@@ -2067,7 +2072,19 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
     fun setAppointmentPrimary(id: String, clientId: String) =
         actOnAppointment(id, clientsChangeKey(id)) { api.updateAppointmentPrimary(id, clientId) }
 
-    /** The note is the Appointment's at once. When it cannot be saved, the Appointment has the note before it again, and its screen still has the text. */
+    /**
+     * A screen of Appointment [id] has opened: it gets the note and the custom total whose save
+     * failed after its last screen was closed, for its fields (see [FailedTexts]).
+     */
+    internal fun appointmentScreenOpened(id: String): FailedTexts.Kept = failedTexts.opened(id)
+
+    /** [unused]: what [appointmentScreenOpened] handed over and the screen never showed, to be kept again. */
+    internal fun appointmentScreenClosed(id: String, unused: FailedTexts.Kept? = null) = failedTexts.closed(id, unused)
+
+    /**
+     * The note is the Appointment's at once. When it cannot be saved, the Appointment has the note before it again, and its screen still has the text.
+     * A screen closed by then gets it back the next time it opens (see [FailedTexts]).
+     */
     fun saveAppointmentNote(id: String, note: String) =
         saveLatest(
             noteChanges,
@@ -2077,9 +2094,14 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
             saved = appointmentReads[id]?.note,
             R.string.appointment_note_saved,
             edit = { appointment, next -> appointment.copy(note = next) },
-        ) { next -> api.updateAppointmentNote(id, next) }
+        ) { next ->
+            failedTexts.keptWhenFailed(noteChanges, "note:$id", id, FailedTexts.Field.NOTE, next, text = { it }) { api.updateAppointmentNote(id, next) }
+        }
 
-    /** [overrideCents] null clears the override, and the final total is the Service total again. Either shows at once. */
+    /**
+     * [overrideCents] null clears the override, and the final total is the Service total again. Either shows at once.
+     * An amount that cannot be saved stays in the field, as the note does (see [saveAppointmentNote]).
+     */
     fun setAppointmentFinalTotal(id: String, overrideCents: Long?) =
         saveLatest(
             finalTotalChanges,
@@ -2088,7 +2110,13 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
             overrideCents,
             saved = appointmentReads[id]?.finalTotalCentsOverride,
             edit = { appointment, next -> appointment.copy(finalTotalCentsOverride = next, finalTotalCents = next ?: appointment.serviceTotalCents) },
-        ) { next -> api.updateAppointmentFinalTotal(id, next) }
+        ) { next ->
+            // A cleared override leaves the field empty: nothing to keep.
+            val text = { cents: Long? -> cents?.let(Money::centsToPrice) }
+            failedTexts.keptWhenFailed(finalTotalChanges, "finalTotal:$id", id, FailedTexts.Field.FINAL_TOTAL, next, text) {
+                api.updateAppointmentFinalTotal(id, next)
+            }
+        }
 
     /**
      * [tipCents] null or 0 records no Tip. It shows at once, a chip tapped while one is saved
