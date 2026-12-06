@@ -665,6 +665,7 @@
     <string name="night_start_change">Change to %1$s</string>
     <string name="night_start_keep">Time is right</string>
     <string name="night_start_moved">Start time moved to %1$s.</string>
+    <string name="night_start_moved_overlap">Start time moved to %1$s, but it now overlaps another Appointment.</string>
     <!-- Calendar Integration (ADR 0003) -->
     <string name="calendar_integration_title">Google Calendar</string>
     <string name="calendar_integration_intro">Your Appointments also show in Google Calendar: on this phone, on a computer, and wherever you sign in to Google. You keep creating and changing them here.</string>

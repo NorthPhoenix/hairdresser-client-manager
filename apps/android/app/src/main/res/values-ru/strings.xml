@@ -702,6 +702,7 @@
     <string name="night_start_change">Изменить на %1$s</string>
     <string name="night_start_keep">Время верное</string>
     <string name="night_start_moved">Начало перенесено на %1$s.</string>
+    <string name="night_start_moved_overlap">Начало перенесено на %1$s, но запись пересекается по времени с другой.</string>
     <!-- Calendar Integration (ADR 0003) -->
     <string name="calendar_integration_title">Google Календарь</string>
     <string name="calendar_integration_intro">Записи будут видны и в Google Календаре: на этом телефоне, на компьютере и везде, где вы входите в Google. Создаёте и меняете их по-прежнему здесь.</string>

@@ -356,9 +356,10 @@ internal fun rememberKeptNightStarts(): State<Set<String>> {
 /**
  * Moves [appointment], which starts at night, to the same time on the other half of the same day,
  * the end time with it ([NightStart.moved]), as the edit form saves it. "Start time moved to 11:00 AM."
- * once it is saved.
+ * once it is saved. From a screen without an overlap warning of its own ([saysOverlap], the Home
+ * View's tomorrow card), the notice also says when the new time overlaps another Appointment.
  */
-internal fun moveNightStartToDayTime(viewModel: AppViewModel, appointment: Appointment, format: TimeFormat) {
+internal fun moveNightStartToDayTime(viewModel: AppViewModel, appointment: Appointment, format: TimeFormat, saysOverlap: Boolean = false) {
     val current = AppointmentDraft.saved(appointment, format)
     val moved = NightStart.moved(current.startTime, current.endTime) ?: return
 
@@ -369,6 +370,7 @@ internal fun moveNightStartToDayTime(viewModel: AppViewModel, appointment: Appoi
             locationType = null,
             ownAddress = null,
             saved = Notice(R.string.night_start_moved, args = listOf(format.time(moved.start))),
+            overlapping = Notice(R.string.night_start_moved_overlap, args = listOf(format.time(moved.start))).takeIf { saysOverlap },
         ) {}
         AppointmentDraft.Times.StartSkipped -> viewModel.notify(R.string.appointment_start_time_skipped, isError = true)
         AppointmentDraft.Times.EndSkipped -> viewModel.notify(R.string.appointment_end_time_skipped, isError = true)

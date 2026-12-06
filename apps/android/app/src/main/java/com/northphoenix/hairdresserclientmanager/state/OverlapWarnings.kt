@@ -75,3 +75,11 @@ internal class OverlapWarnings {
         }
     }
 }
+
+/**
+ * What is said once an Appointment's new time is saved: [overlapping] when the server named other
+ * Appointments it overlaps now ([conflicts]) and the change was made where no overlap warning shows
+ * (the Home View's tomorrow card), else [saved]. The warning is kept for the Appointment's screen either way.
+ */
+internal fun noticeAfterMove(saved: Notice, overlapping: Notice?, conflicts: List<Appointment>): Notice =
+    overlapping?.takeIf { conflicts.isNotEmpty() } ?: saved

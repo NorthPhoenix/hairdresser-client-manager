@@ -1986,19 +1986,22 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
         ownAddress: String?,
         // What is said once it is saved, unless the Travel Fee was added or removed.
         saved: Notice = Notice(R.string.appointment_time_and_place_saved),
+        // Said instead of [saved] when the new time overlaps another Appointment, from a screen that shows no overlap warning of its own.
+        overlapping: Notice? = null,
         saveAddressToClient: Boolean = false,
         onSuccess: () -> Unit,
     ) {
         val primaryClientId = appointmentReads[id]?.participants?.firstOrNull { it.isPrimary }?.clientId
 
         var travelFee = TravelFeeChange()
+        var conflicts = emptyList<Appointment>()
 
         actOnAppointment(
             id,
             "editAppointment:$id",
             onSuccess = {
                 if (!notifyTravelFee(id, travelFee)) {
-                    noticeChannel.trySend(saved)
+                    noticeChannel.trySend(noticeAfterMove(saved, overlapping, conflicts))
                 }
                 onSuccess()
             },
@@ -2017,6 +2020,7 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
             // An answer to times that were not sent names no overlap, and says nothing about the one there may be.
             if (times != null) {
                 overlaps.answered(id, saved.conflicts)
+                conflicts = saved.conflicts
             }
         }
     }
