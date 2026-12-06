@@ -5,18 +5,20 @@ import kotlinx.coroutines.CancellationException
 
 /**
  * What the Stylist typed into a field of the Appointment screen, the Appointment note or the custom
- * total, when its save failed after that screen was closed.
+ * total, when its save failed while that screen was not in front.
  *
  * Both are saved without the Stylist waiting (see [saveLatest]): the Appointment has the new text
  * at once, so Back does not ask about it, and when the save fails the Appointment goes back to
- * what the server has. While the screen is open its field still holds what was typed, for another
- * try. A screen that was closed before the answer came, by Back or by another screen opened over
- * it, has no field any more, and the text would be gone: it is kept here instead, and the field
- * starts from it the next time a screen of that Appointment opens ([opened]), as input that is not
- * saved yet. Nothing tells the Stylist more than the failure itself already does.
+ * what the server has. A screen in front still has the text in its field, for another try. A
+ * screen that was closed before the answer came (by Back, while it slides away too, or under
+ * another screen opened over it) may have no field any more, and the text would be gone: it is
+ * kept here instead, and the field starts from it the next time a screen of that Appointment
+ * opens ([take]), as input that is not saved yet. Nothing tells the Stylist more than the
+ * failure's notice already does.
  *
- * Kept in saved state, so it survives Android ending the app in the background. A sign-out the
- * Stylist asked for forgets all of it ([clear]), and a deleted Appointment its own ([forget]).
+ * Kept in saved state: once Android has saved the app's state after the failure, the text also
+ * survives Android ending the app in the background. A sign-out the Stylist asked for forgets all
+ * of it ([clear]), and an Appointment that is gone its own ([forget]).
  * Used from the main thread only.
  */
 internal class FailedTexts(private val state: SavedStateHandle) {
@@ -25,46 +27,61 @@ internal class FailedTexts(private val state: SavedStateHandle) {
         FINAL_TOTAL("finalTotal"),
     }
 
-    /** What is kept for the fields of an Appointment whose screen has just opened. Null where nothing is. */
+    /** What is kept for the fields of an Appointment whose screen opens. Null where nothing is. */
     data class Kept(val note: String?, val finalTotal: String?)
 
-    // The screens of each Appointment that are open now. A save that fails meanwhile leaves its text in their field.
-    private val open = mutableMapOf<String, Int>()
+    // The screens of each Appointment that are in front now. A save that fails meanwhile leaves its text in their field.
+    private val inFront = mutableMapOf<String, Int>()
 
-    /** A save of [field] has failed, and [text] is what the field held for it. Kept when no screen of [appointmentId] is open. */
+    // Counts the sign-outs: a request sent before one keeps nothing when it fails after it.
+    private var signOuts = 0
+
+    /** A save of [field] has failed, and [text] is what the field held for it. Kept unless a screen of [appointmentId] is in front. */
     fun failed(appointmentId: String, field: Field, text: String) {
-        if (appointmentId !in open) {
+        if (appointmentId !in inFront) {
             state[key(appointmentId, field)] = text
         }
     }
 
-    /**
-     * A screen of [appointmentId] has opened: what is kept for it is handed over, once, and a save
-     * that fails from now until [closed] leaves its text in that screen's field.
-     */
-    fun opened(appointmentId: String): Kept {
-        open[appointmentId] = (open[appointmentId] ?: 0) + 1
+    /** What is kept for [appointmentId], handed over once, to the fields of a screen of it that opens. */
+    fun take(appointmentId: String): Kept = Kept(note = take(appointmentId, Field.NOTE), finalTotal = take(appointmentId, Field.FINAL_TOTAL))
 
-        return Kept(note = take(appointmentId, Field.NOTE), finalTotal = take(appointmentId, Field.FINAL_TOTAL))
+    /** What [take] handed to a screen that was never shown: kept again, unless a newer text is by now. */
+    fun giveBack(appointmentId: String, kept: Kept) {
+        kept.note?.let { keepUnlessNewer(appointmentId, Field.NOTE, it) }
+        kept.finalTotal?.let { keepUnlessNewer(appointmentId, Field.FINAL_TOTAL, it) }
     }
 
     /**
-     * The screen of [opened] has gone: by Back, or under another screen opened over it. [unused] is
-     * what [opened] handed it when that screen was never shown: kept again, unless a newer text is.
+     * A screen of [appointmentId] is in front, until [leftFront]. Its fields have been there all
+     * along, so they hold the text of a save that failed while it was not in front (behind a
+     * dialog, the camera or a back swipe it was not closed by): nothing is kept for it any longer.
      */
-    fun closed(appointmentId: String, unused: Kept? = null) {
-        val left = (open[appointmentId] ?: return) - 1
+    fun cameToFront(appointmentId: String) {
+        inFront[appointmentId] = (inFront[appointmentId] ?: 0) + 1
+        forget(appointmentId)
+    }
 
-        if (left > 0) open[appointmentId] = left else open -= appointmentId
-        unused?.note?.let { keepUnlessNewer(appointmentId, Field.NOTE, it) }
-        unused?.finalTotal?.let { keepUnlessNewer(appointmentId, Field.FINAL_TOTAL, it) }
+    /** The screen of [cameToFront] is not in front any more: closed, about to be, or under something else. */
+    fun leftFront(appointmentId: String) {
+        val left = (inFront[appointmentId] ?: return) - 1
+
+        if (left > 0) inFront[appointmentId] = left else inFront -= appointmentId
     }
 
     /** The Appointment is gone: nothing is kept for it any longer. */
-    fun forget(appointmentId: String) = Field.entries.forEach { take(appointmentId, it) }
+    fun forget(appointmentId: String) = Field.entries.forEach { forget(appointmentId, it) }
 
-    /** Everything kept, as on a sign-out. */
-    fun clear() = state.keys().filter { it.startsWith(PREFIX) }.forEach { state.remove<String>(it) }
+    /** A later change has made what [field] held moot, such as a custom total that a Tip took the place of. */
+    fun forget(appointmentId: String, field: Field) {
+        take(appointmentId, field)
+    }
+
+    /** Everything kept, as on a sign-out; also what a request already on its way would keep. */
+    fun clear() {
+        signOuts += 1
+        state.keys().filter { it.startsWith(PREFIX) }.forEach { state.remove<String>(it) }
+    }
 
     /**
      * [save] sends [next], one value of [field] in the order of [changes] (see [LatestWins.send]).
@@ -81,12 +98,16 @@ internal class FailedTexts(private val state: SavedStateHandle) {
         text: (V) -> String?,
         save: suspend () -> Unit,
     ) {
+        val signOutsBefore = signOuts
+
         try {
             save()
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            text(changes.latest(target, otherwise = next))?.let { failed(appointmentId, field, it) }
+            if (signOuts == signOutsBefore) {
+                text(changes.latest(target, otherwise = next))?.let { failed(appointmentId, field, it) }
+            }
             throw error
         }
     }

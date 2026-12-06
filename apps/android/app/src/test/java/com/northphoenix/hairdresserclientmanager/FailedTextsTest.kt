@@ -15,64 +15,77 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** A note or custom total typed on the Appointment screen and saved, whose save fails after the screen was closed. */
+/** A note or custom total typed on the Appointment screen and saved, whose save fails while no screen of the Appointment is in front. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class FailedTextsTest {
     private val noConnection = ApiException("Нет связи с сервером. Проверьте подключение.", isNetwork = true)
+    private val nothing = FailedTexts.Kept(note = null, finalTotal = null)
 
     /** What Android hands back after it has killed the app: a new handle with what the old one held. */
     private fun SavedStateHandle.afterAppWasKilled() = SavedStateHandle(keys().associateWith { get<Any?>(it) })
 
     @Test
-    fun `a text whose save failed after the screen closed is handed to the next screen of that Appointment, once`() {
+    fun `a text whose save failed after the screen was left is handed to the next screen of that Appointment, once`() {
         val texts = FailedTexts(SavedStateHandle())
 
-        texts.opened("a1")
-        texts.closed("a1")
+        texts.cameToFront("a1")
+        // Back: from here on the screen is not in front, though it is still drawn while it slides away.
+        texts.leftFront("a1")
         texts.failed("a1", Field.NOTE, "Насадка 3 мм")
         texts.failed("a1", Field.FINAL_TOTAL, "45.00")
 
-        assertEquals(FailedTexts.Kept(note = "Насадка 3 мм", finalTotal = "45.00"), texts.opened("a1"))
-        texts.closed("a1")
-        // Handed over: from then on the field has it, and a later screen starts from what the Appointment shows.
-        assertEquals(FailedTexts.Kept(note = null, finalTotal = null), texts.opened("a1"))
+        assertEquals(FailedTexts.Kept(note = "Насадка 3 мм", finalTotal = "45.00"), texts.take("a1"))
+        // Handed over: the field has it now, and a later screen starts from what the Appointment shows.
+        assertEquals(nothing, texts.take("a1"))
     }
 
     @Test
-    fun `a save that fails while a screen of the Appointment is open leaves its text in that screen's field`() {
+    fun `a save that fails while a screen of the Appointment is in front leaves its text in that screen's field`() {
         val texts = FailedTexts(SavedStateHandle())
 
-        texts.opened("a1")
+        texts.cameToFront("a1")
         texts.failed("a1", Field.NOTE, "Насадка 3 мм")
-        texts.closed("a1")
+        texts.leftFront("a1")
 
         // Kept by nobody: what the field held was the Stylist's to save again or to leave without.
-        assertNull(texts.opened("a1").note)
+        assertEquals(nothing, texts.take("a1"))
     }
 
     @Test
-    fun `while two screens of one Appointment are open, closing one leaves the failure to the other`() {
+    fun `a screen back in front with its fields still there drops what failed while it was behind the camera`() {
         val texts = FailedTexts(SavedStateHandle())
 
-        texts.opened("a1")
-        texts.opened("a1")
-        texts.closed("a1")
+        texts.cameToFront("a1")
+        texts.leftFront("a1")
+        texts.failed("a1", Field.NOTE, "Насадка 3 мм")
+        texts.cameToFront("a1")
+
+        assertEquals(nothing, texts.take("a1"))
+    }
+
+    @Test
+    fun `while two screens of one Appointment are in front, one leaving leaves the failure to the other`() {
+        val texts = FailedTexts(SavedStateHandle())
+
+        texts.cameToFront("a1")
+        texts.cameToFront("a1")
+        texts.leftFront("a1")
         texts.failed("a1", Field.NOTE, "on screen")
-        texts.closed("a1")
-        texts.failed("a1", Field.NOTE, "after the last one closed")
+        assertNull(texts.take("a1").note)
 
-        assertEquals("after the last one closed", texts.opened("a1").note)
+        texts.leftFront("a1")
+        texts.failed("a1", Field.NOTE, "after the last one left")
+        assertEquals("after the last one left", texts.take("a1").note)
     }
 
     @Test
-    fun `an open screen of another Appointment does not hold the text`() {
+    fun `a screen of another Appointment in front does not hold the text`() {
         val texts = FailedTexts(SavedStateHandle())
 
-        texts.opened("a2")
+        texts.cameToFront("a2")
         texts.failed("a1", Field.NOTE, "Насадка 3 мм")
 
-        assertEquals("Насадка 3 мм", texts.opened("a1").note)
-        assertNull(texts.opened("a2").note)
+        assertEquals("Насадка 3 мм", texts.take("a1").note)
     }
 
     @Test
@@ -81,13 +94,9 @@ class FailedTextsTest {
         texts.failed("a1", Field.NOTE, "Насадка 3 мм")
         texts.failed("a1", Field.FINAL_TOTAL, "45.00")
 
-        val handed = texts.opened("a1")
-        texts.closed("a1", unused = handed)
+        texts.giveBack("a1", texts.take("a1"))
 
-        assertEquals(FailedTexts.Kept(note = "Насадка 3 мм", finalTotal = "45.00"), texts.opened("a1"))
-        texts.closed("a1")
-        // Closed after being shown: nothing comes back.
-        assertEquals(FailedTexts.Kept(null, null), texts.opened("a1"))
+        assertEquals(FailedTexts.Kept(note = "Насадка 3 мм", finalTotal = "45.00"), texts.take("a1"))
     }
 
     @Test
@@ -95,24 +104,28 @@ class FailedTextsTest {
         val state = SavedStateHandle()
         FailedTexts(state).failed("a1", Field.NOTE, "Насадка 3 мм")
 
-        assertEquals("Насадка 3 мм", FailedTexts(state.afterAppWasKilled()).opened("a1").note)
+        assertEquals("Насадка 3 мм", FailedTexts(state.afterAppWasKilled()).take("a1").note)
     }
 
     @Test
-    fun `a deleted Appointment and a sign-out forget what was kept`() {
+    fun `a gone Appointment, a Tip that took the custom total's place and a sign-out forget what was kept`() {
         val state = SavedStateHandle()
         val texts = FailedTexts(state)
         texts.failed("a1", Field.NOTE, "one")
+        texts.failed("a2", Field.NOTE, "two")
         texts.failed("a2", Field.FINAL_TOTAL, "45.00")
         state["calendarDay"] = "2026-12-06"
 
         texts.forget("a1")
-        assertNull(texts.opened("a1").note)
+        assertEquals(nothing, texts.take("a1"))
 
+        texts.forget("a2", Field.FINAL_TOTAL)
         texts.failed("a3", Field.NOTE, "three")
+        texts.giveBack("a2", texts.take("a2"))
+        assertEquals(FailedTexts.Kept(note = "two", finalTotal = null), texts.take("a2"))
+
         texts.clear()
-        assertEquals(FailedTexts.Kept(null, null), texts.opened("a2"))
-        assertNull(texts.opened("a3").note)
+        assertEquals(nothing, texts.take("a3"))
         // Only its own keys.
         assertEquals("2026-12-06", state.get<String>("calendarDay"))
     }
@@ -139,14 +152,36 @@ class FailedTextsTest {
             }
         }
         runCurrent()
-        // Typed on while the first was on its way, saved again, and the screen closed.
+        // Typed on while the first was on its way, saved again, and the screen left.
         changes.offer("note:a1", "first, then more")
         reply.completeExceptionally(noConnection)
         runCurrent()
 
         assertEquals(listOf("first"), sent)
         assertTrue((failure as ApiException).isNetwork)
-        assertEquals("first, then more", texts.opened("a1").note)
+        assertEquals("first, then more", texts.take("a1").note)
+    }
+
+    @Test
+    fun `a request that fails after a sign-out keeps nothing`() = runTest {
+        val texts = FailedTexts(SavedStateHandle())
+        val changes = LatestWins<String, String>()
+        val reply = CompletableDeferred<Unit>()
+
+        changes.offer("note:a1", "Насадка 3 мм")
+        launch {
+            runCatching {
+                changes.send("note:a1") { next ->
+                    texts.keptWhenFailed(changes, "note:a1", "a1", Field.NOTE, next, text = { it }) { reply.await() }
+                }
+            }
+        }
+        runCurrent()
+        texts.clear()
+        reply.completeExceptionally(noConnection)
+        runCurrent()
+
+        assertNull(texts.take("a1").note)
     }
 
     @Test
@@ -161,13 +196,12 @@ class FailedTextsTest {
                 texts.keptWhenFailed(changes, "finalTotal:a1", "a1", Field.FINAL_TOTAL, next, text) { throw noConnection }
             }
         }
-        assertNull(texts.opened("a1").finalTotal)
-        texts.closed("a1")
+        assertNull(texts.take("a1").finalTotal)
 
         changes.offer("finalTotal:a1", 4500L)
         changes.send("finalTotal:a1") { next ->
             texts.keptWhenFailed(changes, "finalTotal:a1", "a1", Field.FINAL_TOTAL, next, text) { }
         }
-        assertNull(texts.opened("a1").finalTotal)
+        assertNull(texts.take("a1").finalTotal)
     }
 }

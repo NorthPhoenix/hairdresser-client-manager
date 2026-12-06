@@ -94,6 +94,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.northphoenix.hairdresserclientmanager.R
@@ -355,7 +356,7 @@ private fun AppointmentDetail(
     // A text that is being saved is the Appointment's already, so it is not unsaved. When the save
     // fails the Appointment goes back, the text stays in its field, and it is unsaved again.
     // What is typed into a field while its save is on its way stays there when the save is answered, and is unsaved then.
-    // A save that failed after this screen was closed left its text with the ViewModel: the field starts from it, unsaved.
+    // A save that failed while no screen of the Appointment was in front left its text with the ViewModel: the field starts from it, unsaved.
     val failed = rememberFailedTexts(viewModel, appointment.id)
     var noteDraft by rememberDraft(appointment.id, saved = saved.note, shown = appointment.note, kept = failed.note, text = { it }, after = UnsavedInput::noteDraft)
     var finalTotalDraft by rememberDraft(
@@ -1166,31 +1167,32 @@ private class DraftBefore<T>(var last: Pair<MutableState<String>, T>? = null)
 
 /**
  * The texts that failed saves of [appointmentId]'s note and custom total left while no screen of it
- * was open, handed over once as this screen opens. From then until it closes, a save that fails
- * leaves its text in this screen's field instead (see [FailedTexts]).
+ * was in front, handed over once as this screen opens (see [FailedTexts]). While this screen is in
+ * front, a save that fails leaves its text in its field instead.
  */
 @Composable
-private fun rememberFailedTexts(viewModel: AppViewModel, appointmentId: String): FailedTexts.Kept =
-    remember(viewModel, appointmentId) { OpenAppointmentScreen(viewModel, appointmentId) }.kept
+private fun rememberFailedTexts(viewModel: AppViewModel, appointmentId: String): FailedTexts.Kept {
+    val handedOver = remember(viewModel, appointmentId) { HandedOverTexts(viewModel, appointmentId) }
 
-/** Open from the moment it is made, in the composition, so no failure falls between handing over and opening. */
-private class OpenAppointmentScreen(private val viewModel: AppViewModel, private val appointmentId: String) : RememberObserver {
-    val kept = viewModel.appointmentScreenOpened(appointmentId)
-    private var closed = false
+    // In front while resumed. A screen that is popped is not resumed from that moment, though it is
+    // still drawn while it slides away, and neither is one under a back swipe or the camera.
+    LifecycleResumeEffect(viewModel, appointmentId) {
+        viewModel.appointmentScreenInFront(appointmentId)
+        onPauseOrDispose { viewModel.appointmentScreenLeftFront(appointmentId) }
+    }
+
+    return handedOver.kept
+}
+
+/** Taken in the composition that makes the fields, so no failure falls in between. Given back if that composition is never shown. */
+private class HandedOverTexts(private val viewModel: AppViewModel, private val appointmentId: String) : RememberObserver {
+    val kept = viewModel.takeFailedTexts(appointmentId)
 
     override fun onRemembered() = Unit
 
-    override fun onForgotten() = close(unused = null)
+    override fun onForgotten() = Unit
 
-    // The composition that made it was never shown: what it was handed is kept again.
-    override fun onAbandoned() = close(unused = kept)
-
-    private fun close(unused: FailedTexts.Kept?) {
-        if (!closed) {
-            closed = true
-            viewModel.appointmentScreenClosed(appointmentId, unused)
-        }
-    }
+    override fun onAbandoned() = viewModel.giveBackFailedTexts(appointmentId, kept)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
