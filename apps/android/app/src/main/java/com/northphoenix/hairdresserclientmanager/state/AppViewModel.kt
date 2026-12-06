@@ -1986,7 +1986,8 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
         ownAddress: String?,
         // What is said once it is saved, unless the Travel Fee was added or removed.
         saved: Notice = Notice(R.string.appointment_time_and_place_saved),
-        // Said instead of [saved] when the new time overlaps another Appointment, from a screen that shows no overlap warning of its own.
+        // Said instead of [saved] when the new time overlaps another Appointment (a Travel Fee notice still comes first), for a move
+        // the Stylist may not be on the Appointment's screen for, where the overlap warning is.
         overlapping: Notice? = null,
         saveAddressToClient: Boolean = false,
         onSuccess: () -> Unit,

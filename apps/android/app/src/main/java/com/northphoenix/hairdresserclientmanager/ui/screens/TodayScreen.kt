@@ -205,7 +205,7 @@ fun TodayScreen(viewModel: AppViewModel, onOpenAppointment: (String) -> Unit, on
                             keptNightStarts,
                             enabled = !busy,
                             onKeep = { nightStarts.keep(appointment.id, Instant.parse(appointment.startsAt)) },
-                            onDayTime = { moveNightStartToDayTime(viewModel, appointment, format, saysOverlap = true) },
+                            onDayTime = { moveNightStartToDayTime(viewModel, appointment, format) },
                         ),
                         modifier = Modifier.animateItem(),
                     )
