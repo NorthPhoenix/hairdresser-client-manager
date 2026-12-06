@@ -33,8 +33,11 @@ internal class FailedTexts(private val state: SavedStateHandle) {
     // The screens of each Appointment that are in front now. A save that fails meanwhile leaves its text in their field.
     private val inFront = mutableMapOf<String, Int>()
 
-    // Counts the sign-outs: a request sent before one keeps nothing when it fails after it.
+    // Counts the sign-outs: a save made before one keeps nothing when it fails after it.
     private var signOuts = 0
+
+    /** Taken when the Stylist saves, for [keptWhenFailed]: a sign-out after it means nothing of that save is kept. */
+    val session: Int get() = signOuts
 
     /** A save of [field] has failed, and [text] is what the field held for it. Kept unless a screen of [appointmentId] is in front. */
     fun failed(appointmentId: String, field: Field, text: String) {
@@ -88,8 +91,10 @@ internal class FailedTexts(private val state: SavedStateHandle) {
      * When it fails, the text of the value offered last for [target] is kept ([failed]): that is
      * what the field held when the Stylist left, and the send ends there without saving it.
      * [text] is null for a value that leaves nothing in the field, such as a custom total cleared.
+     * [session] is what it was when the Stylist saved: after a sign-out since, nothing is kept.
      */
     suspend fun <V> keptWhenFailed(
+        session: Int,
         changes: LatestWins<String, V>,
         target: String,
         appointmentId: String,
@@ -98,14 +103,12 @@ internal class FailedTexts(private val state: SavedStateHandle) {
         text: (V) -> String?,
         save: suspend () -> Unit,
     ) {
-        val signOutsBefore = signOuts
-
         try {
             save()
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            if (signOuts == signOutsBefore) {
+            if (signOuts == session) {
                 text(changes.latest(target, otherwise = next))?.let { failed(appointmentId, field, it) }
             }
             throw error

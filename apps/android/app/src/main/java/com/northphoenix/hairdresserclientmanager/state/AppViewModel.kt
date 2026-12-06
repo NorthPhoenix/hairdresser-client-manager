@@ -2093,6 +2093,7 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
      */
     fun saveAppointmentNote(id: String, note: String) {
         val target = "note:$id"
+        val session = failedTexts.session
 
         saveLatest(
             noteChanges,
@@ -2103,7 +2104,7 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
             R.string.appointment_note_saved,
             edit = { appointment, next -> appointment.copy(note = next) },
         ) { next ->
-            failedTexts.keptWhenFailed(noteChanges, target, id, FailedTexts.Field.NOTE, next, text = { it }) { api.updateAppointmentNote(id, next) }
+            failedTexts.keptWhenFailed(session, noteChanges, target, id, FailedTexts.Field.NOTE, next, text = { it }) { api.updateAppointmentNote(id, next) }
         }
     }
 
@@ -2113,6 +2114,7 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
      */
     fun setAppointmentFinalTotal(id: String, overrideCents: Long?) {
         val target = "finalTotal:$id"
+        val session = failedTexts.session
 
         saveLatest(
             finalTotalChanges,
@@ -2124,7 +2126,7 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
         ) { next ->
             // A cleared override leaves the field empty: nothing to keep.
             val text = { cents: Long? -> cents?.let(Money::centsToPrice) }
-            failedTexts.keptWhenFailed(finalTotalChanges, target, id, FailedTexts.Field.FINAL_TOTAL, next, text) {
+            failedTexts.keptWhenFailed(session, finalTotalChanges, target, id, FailedTexts.Field.FINAL_TOTAL, next, text) {
                 api.updateAppointmentFinalTotal(id, next)
             }
         }

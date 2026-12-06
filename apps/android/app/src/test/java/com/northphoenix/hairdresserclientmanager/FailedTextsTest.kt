@@ -142,7 +142,7 @@ class FailedTextsTest {
         launch {
             try {
                 changes.send("note:a1") { next ->
-                    texts.keptWhenFailed(changes, "note:a1", "a1", Field.NOTE, next, text = { it }) {
+                    texts.keptWhenFailed(texts.session, changes, "note:a1", "a1", Field.NOTE, next, text = { it }) {
                         sent += next
                         reply.await()
                     }
@@ -163,24 +163,33 @@ class FailedTextsTest {
     }
 
     @Test
-    fun `a request that fails after a sign-out keeps nothing`() = runTest {
+    fun `a save made before a sign-out keeps nothing when it fails after it, also a value sent only then`() = runTest {
         val texts = FailedTexts(SavedStateHandle())
         val changes = LatestWins<String, String>()
-        val reply = CompletableDeferred<Unit>()
+        val first = CompletableDeferred<Unit>()
+        val sent = mutableListOf<String>()
+        // As the ViewModel does: taken when the Stylist saves, not when a request goes out.
+        val session = texts.session
 
-        changes.offer("note:a1", "Насадка 3 мм")
+        changes.offer("note:a1", "Насадка")
         launch {
             runCatching {
                 changes.send("note:a1") { next ->
-                    texts.keptWhenFailed(changes, "note:a1", "a1", Field.NOTE, next, text = { it }) { reply.await() }
+                    texts.keptWhenFailed(session, changes, "note:a1", "a1", Field.NOTE, next, text = { it }) {
+                        sent += next
+                        if (sent.size == 1) first.await() else throw noConnection
+                    }
                 }
             }
         }
         runCurrent()
+        changes.offer("note:a1", "Насадка 3 мм")
         texts.clear()
-        reply.completeExceptionally(noConnection)
+        // The first is saved; the second goes out after the sign-out and fails.
+        first.complete(Unit)
         runCurrent()
 
+        assertEquals(listOf("Насадка", "Насадка 3 мм"), sent)
         assertNull(texts.take("a1").note)
     }
 
@@ -193,14 +202,14 @@ class FailedTextsTest {
         changes.offer("finalTotal:a1", null)
         runCatching {
             changes.send("finalTotal:a1") { next ->
-                texts.keptWhenFailed(changes, "finalTotal:a1", "a1", Field.FINAL_TOTAL, next, text) { throw noConnection }
+                texts.keptWhenFailed(texts.session, changes, "finalTotal:a1", "a1", Field.FINAL_TOTAL, next, text) { throw noConnection }
             }
         }
         assertNull(texts.take("a1").finalTotal)
 
         changes.offer("finalTotal:a1", 4500L)
         changes.send("finalTotal:a1") { next ->
-            texts.keptWhenFailed(changes, "finalTotal:a1", "a1", Field.FINAL_TOTAL, next, text) { }
+            texts.keptWhenFailed(texts.session, changes, "finalTotal:a1", "a1", Field.FINAL_TOTAL, next, text) { }
         }
         assertNull(texts.take("a1").finalTotal)
     }
