@@ -231,6 +231,18 @@ class DomainTest {
         // A ten-digit number is not taken for a Russian one.
         assertTrue(found(clients, "7512555").isEmpty())
         assertTrue(found(clients, "8512555").isEmpty())
+        // More than ten digits is no US number without its code, as for a possible duplicate.
+        assertTrue(found(listOf(client("5", "Ext", "(512) 555-0144 ext 12")), "+1 512 555").isEmpty())
+        assertEquals(listOf("5"), found(listOf(client("5", "Ext", "(512) 555-0144 ext 12")), "512 555"))
+    }
+
+    @Test
+    fun `every control and format character is unseen, and no letter, digit, space or mark is`() {
+        val unseen = (0..0xFFFF).map(Int::toChar).filter(ClientRules::isUnseen)
+
+        assertEquals((0..0xFFFF).map(Int::toChar).filter { it.isISOControl() || it.category == CharCategory.FORMAT }, unseen)
+        assertTrue('\u00AD' in unseen && '\u200B' in unseen && '\u202A' in unseen && '\uFEFF' in unseen)
+        assertTrue("Ольга Ёлкина Olga Müller 512 é\u0301".none(ClientRules::isUnseen))
     }
 
     @Test

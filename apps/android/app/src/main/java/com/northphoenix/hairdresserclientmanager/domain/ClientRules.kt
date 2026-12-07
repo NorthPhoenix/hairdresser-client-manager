@@ -144,8 +144,13 @@ object ClientRules {
     private fun searchFold(text: String): String =
         Normalizer.normalize(text, Normalizer.Form.NFC).lowercase().replace('ё', 'е').filterNot(::isUnseen)
 
-    /** A control or format character: nothing on the screen shows it. */
-    internal fun isUnseen(char: Char): Boolean = char.isISOControl() || char.category == CharCategory.FORMAT
+    /**
+     * A control or format character: nothing on the screen shows it. Below U+0600 the only format character is the
+     * soft hyphen, so the Latin and Cyrillic letters of a long list of names are told apart without looking up their
+     * category, which Android asks of ICU one character at a time.
+     */
+    internal fun isUnseen(char: Char): Boolean =
+        char.isISOControl() || (char == '\u00AD' || char.code >= 0x0600) && char.category == CharCategory.FORMAT
 
     /** A search that can only be a phone number: it has a digit, and nothing but digits, spaces and phone punctuation. */
     private fun isPhoneLike(query: String): Boolean =
