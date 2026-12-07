@@ -116,6 +116,18 @@ class ContactImportListTest {
         assertEquals(7, items.size)
     }
 
+    @Test
+    fun `a name that starts with an invisible character is listed under its first letter`() {
+        val rows = ContactImportList.rows(
+            listOf(candidate(1, "\u200EOlga", "5120000001"), candidate(2, "Bob", "5120000002"), candidate(3, "42", "5120000003")),
+            emptyList(),
+            cyrillicFirst = true,
+        )
+
+        assertEquals(listOf(2L, 1L, 3L), rows.map { it.candidate.id })
+        assertEquals(listOf("B", "O", "#"), ContactImportList.items(rows).filterIsInstance<ImportItem.Header>().map { it.letter })
+    }
+
     // --- Clients already ---
 
     @Test

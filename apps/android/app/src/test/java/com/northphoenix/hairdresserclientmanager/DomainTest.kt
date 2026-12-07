@@ -246,6 +246,17 @@ class DomainTest {
     }
 
     @Test
+    fun `a name is found as it reads, whatever invisible characters it or the search holds`() {
+        val clients = listOf(client("1", "Olga Smith"), client("2", "Ol\u00ADga Brown"), client("3", "Анна\u200B Петрова"))
+
+        assertEquals(listOf("1", "2"), found(clients, "olga"))
+        assertEquals(listOf("1", "2"), found(clients, "Ольга"))
+        assertEquals(listOf("1", "2"), found(clients, "\u202AОльга\u202C"))
+        assertEquals(listOf("3"), found(clients, "анна петрова"))
+        assertEquals(listOf("3"), found(clients, "Anna Petrova"))
+    }
+
+    @Test
     fun `a phone without a digit is never a duplicate`() {
         val clients = listOf(client("1", "Nick Nophone"), client("2", "Dana Dash", "-"), client("3", "Eve Ext", "ext"))
 
