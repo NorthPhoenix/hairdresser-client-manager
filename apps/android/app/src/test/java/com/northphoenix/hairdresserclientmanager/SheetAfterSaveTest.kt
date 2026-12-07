@@ -40,7 +40,7 @@ class SheetAfterSaveTest {
         assertNull(detail(DetailSheet.Service("service-1"), sameAgainToo = true))
         assertNull(detail(DetailSheet.Formula("service-1"), sameAgainToo = false))
         assertNull(detail(DetailSheet.AddService(), sameAgainToo = false))
-        assertNull(detail(DetailSheet.Edit, sameAgainToo = false))
+        assertNull(detail(DetailSheet.Edit, sameAgainToo = true))
         assertNull(menu(MenuEditor.New, sameAgainToo = false))
         assertNull(menu(MenuEditor.Edit("item-1"), sameAgainToo = true))
     }
@@ -71,9 +71,7 @@ class SheetAfterSaveTest {
     }
 
     @Test
-    fun `a sheet that starts empty or anew opened again stays open with what is typed into it`() {
-        // The day, times and place are filled in anew from what the save changes.
-        assertEquals(DetailSheet.Edit, detail(DetailSheet.Edit, sameAgainToo = false) { value = null; value = DetailSheet.Edit })
+    fun `a sheet that starts empty opened again stays open with what is typed into it`() {
         assertEquals(DetailSheet.AddService(), detail(DetailSheet.AddService(), sameAgainToo = false) { value = null; value = DetailSheet.AddService() })
         assertEquals(DetailSheet.Formula("service-1"), detail(DetailSheet.Formula("service-1"), sameAgainToo = false) { value = null; value = DetailSheet.Formula("service-1") })
         assertEquals(MenuEditor.New, menu(MenuEditor.New, sameAgainToo = false) { value = null; value = MenuEditor.New })
@@ -83,6 +81,7 @@ class SheetAfterSaveTest {
     fun `an editor opened again before the answer closes, since it was filled in before the save`() {
         assertNull(detail(DetailSheet.Service("service-1"), sameAgainToo = true) { value = null; value = DetailSheet.Service("service-1") })
         assertNull(detail(DetailSheet.CopyServices, sameAgainToo = true) { value = null; value = DetailSheet.CopyServices })
+        assertNull(detail(DetailSheet.Edit, sameAgainToo = true) { value = null; value = DetailSheet.Edit })
         assertNull(menu(MenuEditor.Edit("item-1"), sameAgainToo = true) { value = null; value = MenuEditor.Edit("item-1") })
     }
 
@@ -107,22 +106,24 @@ class SheetAfterSaveTest {
         val fee = ServiceMenuItem(id = "item-2", name = "Выезд", defaultPriceCents = 2_000, travelFee = true)
 
         // Opened while it was the Travel Fee; another item's save has taken the mark since.
-        assertTrue(MenuItemValues.travelFee(flipped = null, item = fee, whenOpened = true))
-        assertFalse(MenuItemValues.travelFee(flipped = null, item = fee.copy(travelFee = false), whenOpened = true))
+        assertTrue(MenuItemValues.travelFee(flipped = null, item = fee, lastShown = true))
+        assertFalse(MenuItemValues.travelFee(flipped = null, item = fee.copy(travelFee = false), lastShown = true))
         // Once the Stylist flips the switch it stays as she set it.
-        assertTrue(MenuItemValues.travelFee(flipped = true, item = fee.copy(travelFee = false), whenOpened = false))
-        assertFalse(MenuItemValues.travelFee(flipped = false, item = fee, whenOpened = true))
+        assertTrue(MenuItemValues.travelFee(flipped = true, item = fee.copy(travelFee = false), lastShown = false))
+        assertFalse(MenuItemValues.travelFee(flipped = false, item = fee, lastShown = true))
         // A new item.
-        assertFalse(MenuItemValues.travelFee(flipped = null, item = null, whenOpened = false))
-        assertTrue(MenuItemValues.travelFee(flipped = true, item = null, whenOpened = false))
+        assertFalse(MenuItemValues.travelFee(flipped = null, item = null, lastShown = false))
+        assertTrue(MenuItemValues.travelFee(flipped = true, item = null, lastShown = false))
     }
 
     @Test
-    fun `an item editor brought back after Android ended the app keeps the Travel Fee mark until the menu has loaded`() {
-        // The menu is read again from the server; until then the editor has only what it saved.
-        assertTrue(MenuItemValues.travelFee(flipped = null, item = null, whenOpened = true))
-        assertFalse(MenuItemValues.travelFee(flipped = false, item = null, whenOpened = true))
+    fun `an item editor brought back after Android ended the app keeps the Travel Fee mark it showed until the menu has loaded`() {
+        // The menu is read again from the server; until then the editor has only what it saved: the mark it showed last.
+        assertTrue(MenuItemValues.travelFee(flipped = null, item = null, lastShown = true))
+        assertFalse(MenuItemValues.travelFee(flipped = false, item = null, lastShown = true))
+        // It showed the mark gone (another item's save took it) before Android ended the app.
+        assertFalse(MenuItemValues.travelFee(flipped = null, item = null, lastShown = false))
         // Loaded, the menu says.
-        assertTrue(MenuItemValues.travelFee(flipped = null, item = ServiceMenuItem(id = "item-2", name = "Выезд", defaultPriceCents = 2_000, travelFee = true), whenOpened = true))
+        assertTrue(MenuItemValues.travelFee(flipped = null, item = ServiceMenuItem(id = "item-2", name = "Выезд", defaultPriceCents = 2_000, travelFee = true), lastShown = true))
     }
 }

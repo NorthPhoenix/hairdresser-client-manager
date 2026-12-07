@@ -19,6 +19,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
@@ -148,8 +149,11 @@ fun ServiceMenuScreen(viewModel: AppViewModel, onBack: () -> Unit) {
         var group by rememberSaveable(current) { mutableStateOf(items.firstOrNull { it.id == editedId }?.group.orEmpty()) }
         // Null until the Stylist flips the switch: it follows the item, whose mark a save of another item can take (MenuItemValues.travelFee).
         var travelFeeFlipped by rememberSaveable(current) { mutableStateOf<Boolean?>(null) }
-        val travelFeeWhenOpened by rememberSaveable(current) { mutableStateOf(items.firstOrNull { it.id == editedId }?.travelFee ?: false) }
-        val travelFee = MenuItemValues.travelFee(travelFeeFlipped, items.firstOrNull { it.id == editedId }, travelFeeWhenOpened)
+        val edited = items.firstOrNull { it.id == editedId }
+        // What the switch last showed from the menu, saved with the editor for while the menu is read again after Android ended the app.
+        var travelFeeShown by rememberSaveable(current) { mutableStateOf(edited?.travelFee ?: false) }
+        LaunchedEffect(edited?.travelFee) { edited?.let { travelFeeShown = it.travelFee } }
+        val travelFee = MenuItemValues.travelFee(travelFeeFlipped, edited, travelFeeShown)
         var price by rememberSaveable(current) {
             mutableStateOf(items.firstOrNull { it.id == editedId }?.let { Money.centsToPrice(it.defaultPriceCents) }.orEmpty())
         }
