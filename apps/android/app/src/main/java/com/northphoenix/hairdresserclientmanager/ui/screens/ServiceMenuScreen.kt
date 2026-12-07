@@ -53,6 +53,7 @@ import com.northphoenix.hairdresserclientmanager.ui.components.ScreenPadding
 import com.northphoenix.hairdresserclientmanager.ui.components.SubScreen
 import com.northphoenix.hairdresserclientmanager.ui.components.SwitchRow
 import com.northphoenix.hairdresserclientmanager.ui.components.Tag
+import com.northphoenix.hairdresserclientmanager.ui.components.rememberOpenSheet
 import com.northphoenix.hairdresserclientmanager.ui.components.rememberRequestKey
 import com.northphoenix.hairdresserclientmanager.ui.components.TextAction
 
@@ -91,7 +92,9 @@ fun ServiceMenuScreen(viewModel: AppViewModel, onBack: () -> Unit) {
     val load = menu.state
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val saving by viewModel.saving.collectAsStateWithLifecycle()
-    var editor by rememberSaveable(stateSaver = MenuEditor.Saver) { mutableStateOf<MenuEditor?>(null) }
+    // A save closes the opening of the editor it was made in, not an editor opened since (see OpenSheet).
+    val editors = rememberOpenSheet(MenuEditor.Saver)
+    var editor by editors
 
     SubScreen(
         title = stringResource(R.string.service_menu_title),
@@ -178,7 +181,8 @@ fun ServiceMenuScreen(viewModel: AppViewModel, onBack: () -> Unit) {
                         viewModel.notify(R.string.service_name_required, isError = true)
                     } else if (amount is Amount.Valid) {
                         MenuItemValues.of(name, amount.cents, group, travelFee)?.let { values ->
-                            viewModel.saveServiceMenuItem(editedId, values, requestKey) { editor = null }
+                            // An item's editor opened again was filled in before the save; the one for a new item starts empty.
+                            viewModel.saveServiceMenuItem(editedId, values, requestKey, onSuccess = editors.closerAfterSave(sameAgainToo = editedId != null))
                         }
                     }
                 },
