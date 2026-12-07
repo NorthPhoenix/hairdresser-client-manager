@@ -214,22 +214,35 @@ class DomainTest {
     @Test
     fun `a number saved without the US country code is found by a search that has it`() {
         val clients = listOf(
-            client("1", "Form", "(512) 917-4528"),
-            client("2", "Bare", "5129174529"),
-            client("3", "Full", "+1 512 917 4530"),
+            client("1", "Form", "(512) 555-0141"),
+            client("2", "Bare", "5125550142"),
+            client("3", "Full", "+1 512 555 0143"),
             client("4", "Moscow", "+7 916 555-01-01"),
         )
 
         // Pasted from a message or the call log.
-        assertEquals(listOf("1"), found(clients, "+15129174528"))
-        assertEquals(listOf("2"), found(clients, "1-512-917-4529"))
-        assertEquals(listOf("1", "2", "3"), found(clients, "+1 512 917"))
-        assertEquals(listOf("1", "2", "3"), found(clients, "1 (512) 917-45"))
-        // Without it, as before.
-        assertEquals(listOf("1", "2", "3"), found(clients, "512 917"))
+        assertEquals(listOf("1"), found(clients, "+15125550141"))
+        assertEquals(listOf("2"), found(clients, "1-512-555-0142"))
+        assertEquals(listOf("1", "2", "3"), found(clients, "+1 512 555"))
+        assertEquals(listOf("1", "2", "3"), found(clients, "1 (512) 555-01"))
+        // Without it, as before; saved with the code or without, a number is found alike.
+        assertEquals(listOf("1", "2", "3"), found(clients, "512 555"))
+        assertEquals(listOf("1", "2", "3"), found(clients, "1512"))
         // A ten-digit number is not taken for a Russian one.
-        assertTrue(found(clients, "7512917").isEmpty())
-        assertTrue(found(clients, "8512917").isEmpty())
+        assertTrue(found(clients, "7512555").isEmpty())
+        assertTrue(found(clients, "8512555").isEmpty())
+    }
+
+    @Test
+    fun `a number copied with the invisible direction marks around it is searched as a number`() {
+        val clients = listOf(client("1", "Form", "(512) 555-0141"), client("2", "Moscow", "+7 916 555-01-01"))
+
+        assertEquals(listOf("1"), found(clients, "\u202A+1 512-555-0141\u202C"))
+        assertEquals(listOf("2"), found(clients, "\u200E8 916 555-01-01\u200E"))
+        assertEquals(listOf("1"), found(clients, "\u2066(512) 555-0141\u2069"))
+        // Around a name too, and next to a space.
+        assertEquals(listOf("1"), found(clients, " \u202A form\u202C "))
+        assertEquals(2, found(clients, "\u200E").size)
     }
 
     @Test

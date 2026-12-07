@@ -200,5 +200,7 @@ class ContactImportListTest {
         assertEquals(listOf(2L), found("916 555"))
         assertEquals(listOf(3L), found("737 555"))
         assertEquals(listOf(3L), found("+1 737"))
+        // Copied with the invisible direction marks around it.
+        assertEquals(listOf(1L), found("\u202A+1 512-111-2222\u202C"))
     }
 }

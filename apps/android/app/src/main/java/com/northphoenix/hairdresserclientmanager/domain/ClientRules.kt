@@ -62,7 +62,7 @@ object ClientRules {
      * number's country code ([phoneForms]); any other search has to be found as typed in the phone.
      */
     fun filter(clients: List<ClientProfile>, search: String): List<ClientProfile> {
-        val query = searchFold(search.trim())
+        val query = searchFold(search).trim()
 
         if (query.isEmpty()) {
             return clients
@@ -137,10 +137,15 @@ object ClientRules {
 
     /**
      * Text as a search compares it: one spelling of every character, lower case, and "ё" (U+0451) as "е" (U+0435).
-     * Control characters, which a name saved long ago may hold and nobody sees, are left out: the name is found as it reads.
+     * Characters nobody sees are left out, so text is found as it reads: control characters, which a name saved long
+     * ago may hold, and format characters such as the direction marks around a number copied from the phone's
+     * contacts or call log ("\u202A+1 512-555-0100\u202C"), which would keep the paste from being taken for a number.
      */
     private fun searchFold(text: String): String =
-        Normalizer.normalize(text, Normalizer.Form.NFC).lowercase().replace('ё', 'е').filterNot(Char::isISOControl)
+        Normalizer.normalize(text, Normalizer.Form.NFC).lowercase().replace('ё', 'е').filterNot(::isUnseen)
+
+    /** A control or format character: nothing on the screen shows it. */
+    internal fun isUnseen(char: Char): Boolean = char.isISOControl() || char.category == CharCategory.FORMAT
 
     /** A search that can only be a phone number: it has a digit, and nothing but digits, spaces and phone punctuation. */
     private fun isPhoneLike(query: String): Boolean =

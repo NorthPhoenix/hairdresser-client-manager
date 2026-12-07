@@ -132,7 +132,7 @@ object ContactImportList {
 
     /** Upper and lower case are the same, and so are "ё" and "е". Leading spaces and marks do not count. */
     private fun fold(text: String): String =
-        Normalizer.normalize(text, Normalizer.Form.NFC).trim().lowercase().replace('ё', 'е').filterNot(Char::isISOControl)
+        Normalizer.normalize(text, Normalizer.Form.NFC).filterNot(ClientRules::isUnseen).trim().lowercase().replace('ё', 'е')
 
     /** A search that can only be a phone number: it has a digit, and nothing but digits, spaces and phone punctuation. */
     private fun isPhoneLike(query: String): Boolean =
