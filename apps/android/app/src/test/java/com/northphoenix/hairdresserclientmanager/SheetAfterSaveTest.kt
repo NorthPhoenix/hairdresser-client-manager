@@ -107,13 +107,22 @@ class SheetAfterSaveTest {
         val fee = ServiceMenuItem(id = "item-2", name = "Выезд", defaultPriceCents = 2_000, travelFee = true)
 
         // Opened while it was the Travel Fee; another item's save has taken the mark since.
-        assertTrue(MenuItemValues.travelFee(flipped = null, item = fee))
-        assertFalse(MenuItemValues.travelFee(flipped = null, item = fee.copy(travelFee = false)))
+        assertTrue(MenuItemValues.travelFee(flipped = null, item = fee, whenOpened = true))
+        assertFalse(MenuItemValues.travelFee(flipped = null, item = fee.copy(travelFee = false), whenOpened = true))
         // Once the Stylist flips the switch it stays as she set it.
-        assertTrue(MenuItemValues.travelFee(flipped = true, item = fee.copy(travelFee = false)))
-        assertFalse(MenuItemValues.travelFee(flipped = false, item = fee))
-        // A new item, and an item the menu on screen does not have (yet).
-        assertFalse(MenuItemValues.travelFee(flipped = null, item = null))
-        assertTrue(MenuItemValues.travelFee(flipped = true, item = null))
+        assertTrue(MenuItemValues.travelFee(flipped = true, item = fee.copy(travelFee = false), whenOpened = false))
+        assertFalse(MenuItemValues.travelFee(flipped = false, item = fee, whenOpened = true))
+        // A new item.
+        assertFalse(MenuItemValues.travelFee(flipped = null, item = null, whenOpened = false))
+        assertTrue(MenuItemValues.travelFee(flipped = true, item = null, whenOpened = false))
+    }
+
+    @Test
+    fun `an item editor brought back after Android ended the app keeps the Travel Fee mark until the menu has loaded`() {
+        // The menu is read again from the server; until then the editor has only what it saved.
+        assertTrue(MenuItemValues.travelFee(flipped = null, item = null, whenOpened = true))
+        assertFalse(MenuItemValues.travelFee(flipped = false, item = null, whenOpened = true))
+        // Loaded, the menu says.
+        assertTrue(MenuItemValues.travelFee(flipped = null, item = ServiceMenuItem(id = "item-2", name = "Выезд", defaultPriceCents = 2_000, travelFee = true), whenOpened = true))
     }
 }

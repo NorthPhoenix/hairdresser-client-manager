@@ -148,7 +148,8 @@ fun ServiceMenuScreen(viewModel: AppViewModel, onBack: () -> Unit) {
         var group by rememberSaveable(current) { mutableStateOf(items.firstOrNull { it.id == editedId }?.group.orEmpty()) }
         // Null until the Stylist flips the switch: it follows the item, whose mark a save of another item can take (MenuItemValues.travelFee).
         var travelFeeFlipped by rememberSaveable(current) { mutableStateOf<Boolean?>(null) }
-        val travelFee = MenuItemValues.travelFee(travelFeeFlipped, items.firstOrNull { it.id == editedId })
+        val travelFeeWhenOpened by rememberSaveable(current) { mutableStateOf(items.firstOrNull { it.id == editedId }?.travelFee ?: false) }
+        val travelFee = MenuItemValues.travelFee(travelFeeFlipped, items.firstOrNull { it.id == editedId }, travelFeeWhenOpened)
         var price by rememberSaveable(current) {
             mutableStateOf(items.firstOrNull { it.id == editedId }?.let { Money.centsToPrice(it.defaultPriceCents) }.orEmpty())
         }

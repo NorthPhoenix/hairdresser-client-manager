@@ -15,10 +15,12 @@ data class MenuItemValues(val name: String, val defaultPriceCents: Long, val gro
 
         /**
          * The editor's Travel Fee switch: as the Stylist [flipped] it, and until then as the menu
-         * on screen has the [item] (false for a new one). The mark is the only thing a save of
-         * another item changes on this one, and an editor can stay open while that save is
-         * answered: the switch then shows that the item is no longer the Travel Fee.
+         * on screen has the [item]. The mark is the only thing a save of another item changes on
+         * this one, and an editor can stay open while that save is answered: the switch then shows
+         * that the item is no longer the Travel Fee. Without the item, as before the menu has loaded
+         * again after Android ended the app, it is the mark the item had when the editor opened
+         * ([whenOpened], saved with the editor; false for a new item).
          */
-        fun travelFee(flipped: Boolean?, item: ServiceMenuItem?): Boolean = flipped ?: item?.travelFee ?: false
+        fun travelFee(flipped: Boolean?, item: ServiceMenuItem?, whenOpened: Boolean): Boolean = flipped ?: item?.travelFee ?: whenOpened
     }
 }
