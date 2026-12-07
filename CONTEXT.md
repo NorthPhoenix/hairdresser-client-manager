@@ -116,7 +116,7 @@ Making two Client Profiles of one person one. The Stylist picks which of the two
 _Avoid_: Combine, dedupe, link contacts
 
 **Phone Number Display**:
-Every phone number is shown in one form: a US number (ten digits, or eleven starting with 1) as "(512) 917-4528", any other as typed. Showing does not change what is stored; a save from the Client Profile form stores a US number in that form. Two phone numbers are the same number when their digits are, a US number and a Russian mobile compared without their country code. One rule decides this everywhere a number is compared for being the same: a possible duplicate, Client Merge and Contact Import (a search by digits finds a part of a number and is not this).
+Every phone number is shown in one form: a US number (ten digits, or eleven starting with 1) as "(512) 917-4528", any other as typed. Showing does not change what is stored; a save from the Client Profile form stores a US number in that form. Two phone numbers are the same number when their digits are, a US number and a Russian mobile compared without their country code. One rule decides this everywhere a number is compared for being the same: a possible duplicate, Client Merge and Contact Import (a search by digits is not this: it finds a part of a number, typed or pasted with or without the country code, so "+1 512 917" finds a number saved as "(512) 917-4528", and a Russian mobile is found after +7 or 8).
 _Avoid_: Phone normalization, canonical phone
 
 **Client Account**:
