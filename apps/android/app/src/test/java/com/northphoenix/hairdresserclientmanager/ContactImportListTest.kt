@@ -184,4 +184,21 @@ class ContactImportListTest {
         assertEquals(listOf(1L), ContactImportList.filter(rows, "(512) 111").map { it.candidate.id })
         assertEquals(2, ContactImportList.filter(rows, "512").size)
     }
+
+    @Test
+    fun `a search that is a number finds it with or without its country code, as the Clients View does`() {
+        val numbers = ContactImportList.rows(
+            listOf(candidate(1, "Form", "(512) 111-2222"), candidate(2, "Moscow", "+7 916 555-01-01"), candidate(3, "Full", "+1 737 555 0100")),
+            emptyList(),
+            cyrillicFirst = true,
+        )
+        fun found(search: String) = ContactImportList.filter(numbers, search).map { it.candidate.id }
+
+        assertEquals(listOf(1L), found("+1 512 111"))
+        assertEquals(listOf(1L), found("+15121112222"))
+        assertEquals(listOf(2L), found("8 916 555"))
+        assertEquals(listOf(2L), found("916 555"))
+        assertEquals(listOf(3L), found("737 555"))
+        assertEquals(listOf(3L), found("+1 737"))
+    }
 }

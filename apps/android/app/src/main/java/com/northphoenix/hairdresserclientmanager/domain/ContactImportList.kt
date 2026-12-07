@@ -72,7 +72,7 @@ object ContactImportList {
 
     /**
      * The rows that a search finds: by name, also in the other alphabet ([NameSpelling]), or, when the search is a phone
-     * number, by the digits of any number.
+     * number, by the digits of any number, with or without its country code ([ClientRules.phoneForms]), as in the Clients View.
      */
     fun filter(rows: List<ImportRow>, search: String): List<ImportRow> {
         val query = fold(search.trim())
@@ -87,7 +87,7 @@ object ContactImportList {
         return rows.filter { row ->
             fold(row.candidate.name).contains(query) ||
                 otherAlphabet.finds(row.candidate.name) ||
-                (digits.isNotEmpty() && row.candidate.phones.any { ClientRules.searchablePhone(it).contains(digits) }) ||
+                (digits.isNotEmpty() && row.candidate.phones.any { phone -> ClientRules.phoneForms(phone).any { it.contains(digits) } }) ||
                 row.candidate.phones.any { fold(it).contains(query) }
         }
     }

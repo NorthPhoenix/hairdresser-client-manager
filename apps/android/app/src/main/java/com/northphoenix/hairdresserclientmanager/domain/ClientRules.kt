@@ -58,8 +58,8 @@ object ClientRules {
      * Matches by name or by phone. Upper and lower case are the same, and so are "ё" and "е".
      * A name in the other alphabet is also found by its spelling ([NameSpelling.Search]): «Ольга»
      * finds "Olga Smith", and "Olga" finds «Ольга Иванова».
-     * Only a search that is itself a phone number is matched through its digits; any other search
-     * has to be found as typed in the phone.
+     * Only a search that is itself a phone number is matched through its digits, with or without the
+     * number's country code ([phoneForms]); any other search has to be found as typed in the phone.
      */
     fun filter(clients: List<ClientProfile>, search: String): List<ClientProfile> {
         val query = searchFold(search.trim())
@@ -147,12 +147,22 @@ object ClientRules {
         query.any(Char::isDigit) &&
             query.all { it.isDigit() || it.isWhitespace() || it in "+()./" || it.category == CharCategory.DASH_PUNCTUATION }
 
-    /** The digits a search may give for this phone: as saved, and for a Russian mobile also after 7 and after 8. */
-    private fun phoneForms(phone: String): List<String> {
+    /**
+     * The digits a search by number may give for this phone: as saved, and with a country code before it when it is
+     * saved without one, the codes [comparablePhone] compares numbers without: 1 before ten digits (a US number:
+     * "(512) 917-4528" is found by "+1 512 917"), and 7 or 8 before a Russian mobile. A search finds the phone when it
+     * is a part of one of them.
+     */
+    fun phoneForms(phone: String): List<String> {
         val digits = searchablePhone(phone)
-        val mobile = russianMobile(digits) ?: return listOf(digits)
+        val mobile = russianMobile(digits)
 
-        return listOf(digits, "7$mobile", "8$mobile")
+        return listOfNotNull(
+            digits,
+            "1$digits".takeIf { digits.length == 10 },
+            mobile?.let { "7$it" },
+            mobile?.let { "8$it" },
+        ).distinct()
     }
 
     /**

@@ -205,10 +205,31 @@ class DomainTest {
         assertEquals(listOf("1", "2", "3"), found(clients, "916555"))
         assertEquals(listOf("1", "2"), found(clients, "8 (916) 555-01-01"))
         assertEquals(listOf("3"), found(clients, "+7 916 555 01 02"))
-        // Any other number is found by its own digits only.
+        // Any other number is not found after 7 or 8.
         assertEquals(listOf("4"), found(clients, "1512"))
         assertTrue(found(clients, "8512").isEmpty())
         assertTrue(found(clients, "7512").isEmpty())
+    }
+
+    @Test
+    fun `a number saved without the US country code is found by a search that has it`() {
+        val clients = listOf(
+            client("1", "Form", "(512) 917-4528"),
+            client("2", "Bare", "5129174529"),
+            client("3", "Full", "+1 512 917 4530"),
+            client("4", "Moscow", "+7 916 555-01-01"),
+        )
+
+        // Pasted from a message or the call log.
+        assertEquals(listOf("1"), found(clients, "+15129174528"))
+        assertEquals(listOf("2"), found(clients, "1-512-917-4529"))
+        assertEquals(listOf("1", "2", "3"), found(clients, "+1 512 917"))
+        assertEquals(listOf("1", "2", "3"), found(clients, "1 (512) 917-45"))
+        // Without it, as before.
+        assertEquals(listOf("1", "2", "3"), found(clients, "512 917"))
+        // A ten-digit number is not taken for a Russian one.
+        assertTrue(found(clients, "7512917").isEmpty())
+        assertTrue(found(clients, "8512917").isEmpty())
     }
 
     @Test
