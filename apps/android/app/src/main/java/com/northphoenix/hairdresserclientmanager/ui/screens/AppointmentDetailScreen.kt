@@ -850,7 +850,8 @@ private fun AppointmentDetail(
             onDismiss = { sheet = null },
             onRefused = { viewModel.notify(it, isError = true) },
             onSave = { times, locationType, ownAddress, saveAddressToClient ->
-                val close = sheets.closerAfterSave(sameAgainToo = true)
+                // Opened again meanwhile, the sheet is filled in anew from what this save changes, so it stays open.
+                val close = sheets.closerAfterSave(sameAgainToo = false)
 
                 viewModel.editAppointment(appointment.id, times, locationType, ownAddress, saveAddressToClient = saveAddressToClient) {
                     close()

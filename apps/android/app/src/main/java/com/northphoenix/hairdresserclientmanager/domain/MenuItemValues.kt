@@ -1,5 +1,7 @@
 package com.northphoenix.hairdresserclientmanager.domain
 
+import com.northphoenix.hairdresserclientmanager.data.ServiceMenuItem
+
 /**
  * What a save of the Service Menu Item editor sends: the whole editor at once. [name] and [group]
  * are one line each, and an empty [group] is no group. [travelFee] makes the item the Travel Fee,
@@ -10,5 +12,13 @@ data class MenuItemValues(val name: String, val defaultPriceCents: Long, val gro
         /** The editor's fields as they are saved, or null while the name has nothing to show. The price is read by the editor. */
         fun of(name: String, defaultPriceCents: Long, group: String, travelFee: Boolean = false): MenuItemValues? =
             if (OneLine.hasVisibleCharacter(name)) MenuItemValues(OneLine.clean(name), defaultPriceCents, OneLine.clean(group), travelFee) else null
+
+        /**
+         * The editor's Travel Fee switch: as the Stylist [flipped] it, and until then as the menu
+         * on screen has the [item] (false for a new one). The mark is the only thing a save of
+         * another item changes on this one, and an editor can stay open while that save is
+         * answered: the switch then shows that the item is no longer the Travel Fee.
+         */
+        fun travelFee(flipped: Boolean?, item: ServiceMenuItem?): Boolean = flipped ?: item?.travelFee ?: false
     }
 }

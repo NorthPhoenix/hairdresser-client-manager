@@ -146,7 +146,9 @@ fun ServiceMenuScreen(viewModel: AppViewModel, onBack: () -> Unit) {
         // own, so it comes back after Android has recreated the screen, also before the menu has loaded.
         var name by rememberSaveable(current) { mutableStateOf(items.firstOrNull { it.id == editedId }?.name.orEmpty()) }
         var group by rememberSaveable(current) { mutableStateOf(items.firstOrNull { it.id == editedId }?.group.orEmpty()) }
-        var travelFee by rememberSaveable(current) { mutableStateOf(items.firstOrNull { it.id == editedId }?.travelFee ?: false) }
+        // Null until the Stylist flips the switch: it follows the item, whose mark a save of another item can take (MenuItemValues.travelFee).
+        var travelFeeFlipped by rememberSaveable(current) { mutableStateOf<Boolean?>(null) }
+        val travelFee = MenuItemValues.travelFee(travelFeeFlipped, items.firstOrNull { it.id == editedId })
         var price by rememberSaveable(current) {
             mutableStateOf(items.firstOrNull { it.id == editedId }?.let { Money.centsToPrice(it.defaultPriceCents) }.orEmpty())
         }
@@ -169,7 +171,7 @@ fun ServiceMenuScreen(viewModel: AppViewModel, onBack: () -> Unit) {
                 placeholder = "0.00",
                 refusal = Money.parse(price).takeIf { price == refusedPrice },
             )
-            TravelFeeField(travelFee, { travelFee = it }, replaces = items.firstOrNull { it.travelFee && it.id != editedId }?.takeIf { travelFee })
+            TravelFeeField(travelFee, { travelFeeFlipped = it }, replaces = items.firstOrNull { it.travelFee && it.id != editedId }?.takeIf { travelFee })
             PrimaryButton(
                 stringResource(if (editedId == null) R.string.create_service_menu_item else R.string.save_service_menu_item),
                 onClick = {

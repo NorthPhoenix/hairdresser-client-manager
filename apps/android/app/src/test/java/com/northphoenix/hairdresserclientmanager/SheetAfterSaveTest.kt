@@ -1,11 +1,15 @@
 package com.northphoenix.hairdresserclientmanager
 
 import androidx.compose.runtime.mutableStateOf
+import com.northphoenix.hairdresserclientmanager.data.ServiceMenuItem
+import com.northphoenix.hairdresserclientmanager.domain.MenuItemValues
 import com.northphoenix.hairdresserclientmanager.ui.components.OpenSheet
 import com.northphoenix.hairdresserclientmanager.ui.screens.DetailSheet
 import com.northphoenix.hairdresserclientmanager.ui.screens.MenuEditor
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -36,7 +40,7 @@ class SheetAfterSaveTest {
         assertNull(detail(DetailSheet.Service("service-1"), sameAgainToo = true))
         assertNull(detail(DetailSheet.Formula("service-1"), sameAgainToo = false))
         assertNull(detail(DetailSheet.AddService(), sameAgainToo = false))
-        assertNull(detail(DetailSheet.Edit, sameAgainToo = true))
+        assertNull(detail(DetailSheet.Edit, sameAgainToo = false))
         assertNull(menu(MenuEditor.New, sameAgainToo = false))
         assertNull(menu(MenuEditor.Edit("item-1"), sameAgainToo = true))
     }
@@ -67,7 +71,9 @@ class SheetAfterSaveTest {
     }
 
     @Test
-    fun `a sheet that starts empty opened again stays open with what is typed into it`() {
+    fun `a sheet that starts empty or anew opened again stays open with what is typed into it`() {
+        // The day, times and place are filled in anew from what the save changes.
+        assertEquals(DetailSheet.Edit, detail(DetailSheet.Edit, sameAgainToo = false) { value = null; value = DetailSheet.Edit })
         assertEquals(DetailSheet.AddService(), detail(DetailSheet.AddService(), sameAgainToo = false) { value = null; value = DetailSheet.AddService() })
         assertEquals(DetailSheet.Formula("service-1"), detail(DetailSheet.Formula("service-1"), sameAgainToo = false) { value = null; value = DetailSheet.Formula("service-1") })
         assertEquals(MenuEditor.New, menu(MenuEditor.New, sameAgainToo = false) { value = null; value = MenuEditor.New })
@@ -76,7 +82,6 @@ class SheetAfterSaveTest {
     @Test
     fun `an editor opened again before the answer closes, since it was filled in before the save`() {
         assertNull(detail(DetailSheet.Service("service-1"), sameAgainToo = true) { value = null; value = DetailSheet.Service("service-1") })
-        assertNull(detail(DetailSheet.Edit, sameAgainToo = true) { value = null; value = DetailSheet.Edit })
         assertNull(detail(DetailSheet.CopyServices, sameAgainToo = true) { value = null; value = DetailSheet.CopyServices })
         assertNull(menu(MenuEditor.Edit("item-1"), sameAgainToo = true) { value = null; value = MenuEditor.Edit("item-1") })
     }
@@ -95,5 +100,20 @@ class SheetAfterSaveTest {
                 value = DetailSheet.Service("service-2")
             },
         )
+    }
+
+    @Test
+    fun `an item editor left open shows that the save of another item took its Travel Fee mark`() {
+        val fee = ServiceMenuItem(id = "item-2", name = "Выезд", defaultPriceCents = 2_000, travelFee = true)
+
+        // Opened while it was the Travel Fee; another item's save has taken the mark since.
+        assertTrue(MenuItemValues.travelFee(flipped = null, item = fee))
+        assertFalse(MenuItemValues.travelFee(flipped = null, item = fee.copy(travelFee = false)))
+        // Once the Stylist flips the switch it stays as she set it.
+        assertTrue(MenuItemValues.travelFee(flipped = true, item = fee.copy(travelFee = false)))
+        assertFalse(MenuItemValues.travelFee(flipped = false, item = fee))
+        // A new item, and an item the menu on screen does not have (yet).
+        assertFalse(MenuItemValues.travelFee(flipped = null, item = null))
+        assertTrue(MenuItemValues.travelFee(flipped = true, item = null))
     }
 }
