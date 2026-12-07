@@ -167,6 +167,7 @@ import com.northphoenix.hairdresserclientmanager.ui.components.TextAction
 import com.northphoenix.hairdresserclientmanager.ui.components.fittedTextStyle
 import com.northphoenix.hairdresserclientmanager.ui.components.icon
 import com.northphoenix.hairdresserclientmanager.ui.components.rememberNow
+import com.northphoenix.hairdresserclientmanager.ui.components.rememberOpenSheet
 import com.northphoenix.hairdresserclientmanager.ui.components.rememberRequestKey
 import com.northphoenix.hairdresserclientmanager.ui.components.tagTextStyle
 import com.northphoenix.hairdresserclientmanager.ui.openUri
@@ -340,9 +341,11 @@ private fun AppointmentDetail(
     val overlapping = viewModel.overlapWarnings.collectAsStateWithLifecycle().value[appointment.id].orEmpty()
     val scroll = rememberScrollState()
     val isGroup = appointment.participants.size > 1
-    var sheet by rememberSaveable(stateSaver = DetailSheet.Saver) {
-        mutableStateOf<DetailSheet?>(DetailSheet.AddService().takeIf { AppointmentDraft.opensAddingServices(justCreated, overlapping.isNotEmpty()) })
+    // A save made in a sheet closes the opening of it the save was made in, not a sheet opened since (see OpenSheet).
+    val sheets = rememberOpenSheet(DetailSheet.Saver) {
+        DetailSheet.AddService().takeIf { AppointmentDraft.opensAddingServices(justCreated, overlapping.isNotEmpty()) }
     }
+    var sheet by sheets
     LaunchedEffect(Unit) { onOpened() }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     // The Service whose delete is being asked about. By id, like an open sheet: it is looked up again on every composition.
@@ -803,10 +806,10 @@ private fun AppointmentDetail(
                 onDismiss = { sheet = null },
                 onMissingName = { viewModel.notify(R.string.service_name_required, isError = true) },
                 onAddFromMenu = { picks ->
-                    viewModel.addMenuServices(appointment.id, picks, menuRequestKey) { sheet = null }
+                    viewModel.addMenuServices(appointment.id, picks, menuRequestKey, onSuccess = sheets.closerAfterSave(sameAgainToo = false))
                 },
                 onAddCustom = { clientId, name, priceCents, note ->
-                    viewModel.addService(appointment.id, clientId, null, name, priceCents, note, customRequestKey) { sheet = null }
+                    viewModel.addService(appointment.id, clientId, null, name, priceCents, note, customRequestKey, onSuccess = sheets.closerAfterSave(sameAgainToo = false))
                 },
                 onAddPerson = { clientId, onAdded -> viewModel.addParticipant(appointment.id, clientId, onAdded) },
                 onCreatePerson = { name, requestKey, onAdded -> viewModel.addNewParticipant(appointment.id, name, requestKey, onAdded) },
@@ -836,7 +839,8 @@ private fun AppointmentDetail(
                 busy = busy,
                 format = format,
                 onDismiss = { sheet = null },
-                onCopy = { sourceId -> viewModel.copyServices(appointment.id, sourceId, requestKey) { sheet = null } },
+                // Opened again meanwhile, the sheet shows this copy on its way: it closes with it, as the sheet the copy was made in.
+                onCopy = { sourceId -> viewModel.copyServices(appointment.id, sourceId, requestKey, onSuccess = sheets.closerAfterSave(sameAgainToo = true)) },
             )
         }
         DetailSheet.Edit -> EditAppointmentSheet(
@@ -846,8 +850,11 @@ private fun AppointmentDetail(
             onDismiss = { sheet = null },
             onRefused = { viewModel.notify(it, isError = true) },
             onSave = { times, locationType, ownAddress, saveAddressToClient ->
+                // Opened again meanwhile, the sheet would put what this save changes back over what is typed there: it closes, as before.
+                val close = sheets.closerAfterSave(sameAgainToo = true)
+
                 viewModel.editAppointment(appointment.id, times, locationType, ownAddress, saveAddressToClient = saveAddressToClient) {
-                    sheet = null
+                    close()
                     keepIfAtNight(times?.startsAt ?: Instant.parse(appointment.startsAt))
                 }
             },
@@ -865,7 +872,7 @@ private fun AppointmentDetail(
                     clientName = appointment.participants.firstOrNull { it.clientId == service.clientId }?.name.takeIf { isGroup },
                     busy = busy,
                     onDismiss = { sheet = null },
-                    onSave = { edit -> viewModel.updateService(appointment.id, service.id, edit) { sheet = null } },
+                    onSave = { edit -> viewModel.updateService(appointment.id, service.id, edit, onSuccess = sheets.closerAfterSave(sameAgainToo = true)) },
                 )
             }
         }
@@ -886,7 +893,8 @@ private fun AppointmentDetail(
                     onDismiss = { sheet = null },
                     onMissingFormula = { viewModel.notify(R.string.color_formula_required, isError = true) },
                     onSave = { text, placement ->
-                        viewModel.saveColorFormula(appointment.id, service.id, formula?.id, text, placement, requestKey) { sheet = null }
+                        // A Color Formula's editor opened again was filled in before the save; the sheet that adds one starts empty.
+                        viewModel.saveColorFormula(appointment.id, service.id, formula?.id, text, placement, requestKey, onSuccess = sheets.closerAfterSave(sameAgainToo = formula != null))
                     },
                     onDelete = { formulaId ->
                         // Not waited for: the sheet closes and the Color Formula is gone now. It is back when the delete fails.
