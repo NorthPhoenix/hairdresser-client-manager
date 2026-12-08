@@ -114,7 +114,7 @@ class PhoneDuplicatesTest {
         assertTrue(ClientRules.isDuplicatePhone(listOf(mother, son, daughter), editingClientId = "c", phone = "(512) 917-4528"))
         // Nobody has said a new Client is someone else.
         assertTrue(ClientRules.isDuplicatePhone(listOf(mother, son), editingClientId = null, phone = "5129174528"))
-        // Taking the number of a Client said to be someone else asks nothing either; another number of a Client nobody said so of does.
+        // Taking the number of a Client said to be someone else asks nothing either; a number of a Client nobody said is someone else still asks.
         assertFalse(ClientRules.isDuplicatePhone(listOf(mother, son.copy(phone = "(512) 555-0100")), editingClientId = "a", phone = "(512) 555-0100"))
         assertTrue(ClientRules.isDuplicatePhone(listOf(mother, son, client("d", "(512) 555-0101")), editingClientId = "a", phone = "512 555 0101"))
     }
