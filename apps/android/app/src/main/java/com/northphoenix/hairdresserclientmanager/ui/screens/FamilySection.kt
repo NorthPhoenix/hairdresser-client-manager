@@ -146,7 +146,7 @@ internal fun FamilySection(
 
         RoleSheet(
             name = picked?.name ?: addingName.orEmpty(),
-            initialRole = "",
+            initialRole = Families.roleWhenAdding(client, picked),
             confirmText = stringResource(R.string.family_add_confirm),
             note = picked?.takeIf { Families.movesFromOtherFamily(client, it) }?.let { stringResource(R.string.family_moves_note, it.name) },
             busy = busy,

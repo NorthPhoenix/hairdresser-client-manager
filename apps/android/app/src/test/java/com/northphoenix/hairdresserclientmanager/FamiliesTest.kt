@@ -51,6 +51,22 @@ class FamiliesTest {
     }
 
     @Test
+    fun `the role sheet starts with the role the picked Client keeps, and empty otherwise`() {
+        // Ольга joins Лена's Family: Лена stays in it, so her role is shown and kept unless the Stylist changes it.
+        assertEquals("мама", Families.roleWhenAdding(olga, lena))
+        assertEquals("мама", Families.roleWhenAdding(olga, lena.copy(familyRole = "  мама ")))
+        assertEquals("", Families.roleWhenAdding(olga, babushka))
+        // Лена moves into Оксана's Family and leaves her role in her own behind.
+        assertEquals("", Families.roleWhenAdding(oksana, lena))
+        // A Client in no Family, added to a Family or making a new one with another, has no role yet.
+        assertEquals("", Families.roleWhenAdding(oksana, olga))
+        assertEquals("", Families.roleWhenAdding(olga, client("nina", "Нина")))
+        // A new Client made from a typed name.
+        assertEquals("", Families.roleWhenAdding(olga, null))
+        assertEquals("", Families.roleWhenAdding(oksana, null))
+    }
+
+    @Test
     fun `taking one of two out ends the Family, one of three does not`() {
         assertTrue(Families.leavingEndsFamily(lena, all))
         assertFalse(Families.leavingEndsFamily(antoni, all))

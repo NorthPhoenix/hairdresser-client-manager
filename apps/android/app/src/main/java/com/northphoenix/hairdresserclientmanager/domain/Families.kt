@@ -39,6 +39,15 @@ object Families {
     fun movesFromOtherFamily(client: ClientProfile, picked: ClientProfile): Boolean =
         client.familyId != null && picked.familyId != null && picked.familyId != client.familyId
 
+    /**
+     * The role the sheet that adds [picked] to [client]'s Family starts with: the role [picked] has when [client] has no
+     * Family and joins the one [picked] is in, where that role stays theirs; empty otherwise, since a Client who joins
+     * [client]'s Family leaves another Family's role behind and a new Family has no roles yet. The role the sheet
+     * confirms is saved as [picked]'s, so starting it empty would clear a role the Stylist never saw.
+     */
+    fun roleWhenAdding(client: ClientProfile, picked: ClientProfile?): String =
+        if (client.familyId == null && picked?.familyId != null) picked.familyRole.trim() else ""
+
     /** Whether taking [member] out of their Family leaves only one Client in it, so that it is gone. */
     fun leavingEndsFamily(member: ClientProfile, clients: List<ClientProfile>): Boolean {
         val familyId = member.familyId ?: return false
