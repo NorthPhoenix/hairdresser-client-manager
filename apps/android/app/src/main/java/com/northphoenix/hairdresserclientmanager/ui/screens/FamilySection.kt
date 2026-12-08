@@ -143,10 +143,12 @@ internal fun FamilySection(
     if (picked != null || addingName != null) {
         // One key for the person this sheet is opened to create: a second try after a failure makes no second Client.
         val requestKey = rememberRequestKey(client.id, addingName, "family")
+        // The role the sheet opened with, kept as it was then, so a role left as it was can be told apart from one typed.
+        val startRole = rememberSaveable(client.id, addingId, addingName) { Families.roleWhenAdding(client, picked) }
 
         RoleSheet(
             name = picked?.name ?: addingName.orEmpty(),
-            initialRole = Families.roleWhenAdding(client, picked),
+            initialRole = startRole,
             confirmText = stringResource(R.string.family_add_confirm),
             note = picked?.takeIf { Families.movesFromOtherFamily(client, it) }?.let { stringResource(R.string.family_moves_note, it.name) },
             busy = busy,
@@ -161,7 +163,7 @@ internal fun FamilySection(
                 }
 
                 if (picked != null) {
-                    viewModel.addFamilyMember(client.id, picked.id, role, onSuccess = done)
+                    viewModel.addFamilyMember(client.id, picked.id, Families.roleToSave(client, picked, startRole, role), onSuccess = done)
                 } else {
                     viewModel.addNewFamilyMember(client.id, addingName.orEmpty(), role, requestKey, onSuccess = done)
                 }

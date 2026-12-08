@@ -67,6 +67,22 @@ class FamiliesTest {
     }
 
     @Test
+    fun `a role left as the sheet started is not sent when the picked Client keeps their Family`() {
+        // Ольга joins Лена's Family: an untouched role is left out, so the server keeps the role Лена has there now.
+        assertEquals(null, Families.roleToSave(olga, lena, "мама", "мама"))
+        assertEquals(null, Families.roleToSave(olga, lena, " мама ", "мама"))
+        assertEquals(null, Families.roleToSave(olga, babushka, "", ""))
+        // A role typed over it, or cleared on purpose, is sent.
+        assertEquals("бабушка", Families.roleToSave(olga, lena, "мама", "бабушка"))
+        assertEquals("", Families.roleToSave(olga, lena, "мама", ""))
+        assertEquals("мама", Families.roleToSave(olga, babushka, "", "мама"))
+        // Joining the profile's Family or making a new one: the role is the one confirmed, empty too.
+        assertEquals("", Families.roleToSave(oksana, lena, "", ""))
+        assertEquals("сын", Families.roleToSave(oksana, olga, "", "сын"))
+        assertEquals("", Families.roleToSave(olga, client("nina", "Нина"), "", ""))
+    }
+
+    @Test
     fun `taking one of two out ends the Family, one of three does not`() {
         assertTrue(Families.leavingEndsFamily(lena, all))
         assertFalse(Families.leavingEndsFamily(antoni, all))

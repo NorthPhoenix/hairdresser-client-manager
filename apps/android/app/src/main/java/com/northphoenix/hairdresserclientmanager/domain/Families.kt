@@ -48,6 +48,14 @@ object Families {
     fun roleWhenAdding(client: ClientProfile, picked: ClientProfile?): String =
         if (client.familyId == null && picked?.familyId != null) picked.familyRole.trim() else ""
 
+    /**
+     * The role to send for [picked] once the add sheet confirms [role], having started with [startRole]: none (the
+     * picked Client keeps the role they have) when [client] joins [picked]'s Family and the role was left as it was, so
+     * a role changed elsewhere since the list here was read is not overwritten nor cleared; else [role] as confirmed.
+     */
+    fun roleToSave(client: ClientProfile, picked: ClientProfile, startRole: String, role: String): String? =
+        if (client.familyId == null && picked.familyId != null && role == OneLine.clean(startRole)) null else role
+
     /** Whether taking [member] out of their Family leaves only one Client in it, so that it is gone. */
     fun leavingEndsFamily(member: ClientProfile, clients: List<ClientProfile>): Boolean {
         val familyId = member.familyId ?: return false
