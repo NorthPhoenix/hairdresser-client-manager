@@ -132,3 +132,77 @@ describe("exported spans", () => {
     expect(events()[0]).toMatchObject({ "http.status_code": 405, outcome: "refused" });
   });
 });
+
+/** A route's root span as Next.js opens it on Vercel, where it calls the handler directly: named by the route's file, with no route. */
+function unroutedRoot(tracer: ReturnType<typeof trace.getTracer>, name: string, target: string, type = "BaseServer.handleRequest") {
+  tracer.startActiveSpan(name, { kind: SpanKind.SERVER, attributes: { "http.method": name.split(" ")[0]!, "http.target": target, "next.span_type": type } }, (root) => {
+    root.setAttributes({ "http.status_code": 200, "next.rsc": false });
+    root.updateName(name);
+    root.end();
+  });
+}
+
+describe("a route's root span on Vercel, which names no route", () => {
+  it("gets the route of its file, as `next start` gives it", () => {
+    const { spans, exporter } = snapshotExporter();
+    const { tracer, events } = setUpTelemetry({ exporter });
+
+    unroutedRoot(tracer, "GET /api/trpc/[trpc]/route", "/api/trpc/appointment.list?input=%7B%22from%22%3A%222026-12-04%22%7D");
+
+    expect(spans[0]).toMatchObject({ name: "GET /api/trpc/[trpc]", attributes: { "http.route": "/api/trpc/[trpc]", "http.target": "/api/trpc/[trpc]" } });
+    expect(events()[0]).toMatchObject({ name: "GET /api/trpc/[trpc]", "http.route": "/api/trpc/[trpc]", "http.method": "GET" });
+    expect(JSON.stringify(spans) + JSON.stringify(events())).not.toContain("appointment.list?input");
+  });
+
+  it("takes the folder of a page, without route groups or slots, and `/` for the app's root", () => {
+    const { tracer, events } = setUpTelemetry();
+
+    unroutedRoot(tracer, "GET /(share)/@modal/profile-shares/[token]/page", `/profile-shares/${token}`);
+    unroutedRoot(tracer, "GET /page", "/");
+    unroutedRoot(tracer, "POST /api/uploadthing/route", "/api/uploadthing?actionType=upload&slug=appointmentPhoto");
+    unroutedRoot(tracer, "GET /_not-found/page", "/some/missing/path");
+
+    expect(events().map((event) => [event.name, event["http.route"]])).toEqual([
+      ["GET /profile-shares/[token]", "/profile-shares/[token]"],
+      ["GET /", "/"],
+      ["POST /api/uploadthing", "/api/uploadthing"],
+      ["GET /_not-found", "/_not-found"]
+    ]);
+    expect(JSON.stringify(events())).not.toContain(token);
+  });
+
+  it("is left without a route when its name is not the file of a route or a page", () => {
+    const { spans, exporter } = snapshotExporter();
+    const { tracer, events } = setUpTelemetry({ exporter });
+
+    // A name that is a path a request asked for, not a file of the app.
+    unroutedRoot(tracer, `GET /profile-shares/${token}`, `/profile-shares/${token}`);
+    unroutedRoot(tracer, "GET /profile-shares/route?x=1", "/profile-shares/route?x=1");
+    // The path of the request, though it ends like a file of a page (no name Next.js 16 gives).
+    unroutedRoot(tracer, `GET /profile-shares/${token}/page`, `/profile-shares/${token}/page?lang=en`);
+    unroutedRoot(tracer, `GET /profile-shares/${token}/route`, `/profile-shares/${token}/route/`);
+
+    expect(events()).toHaveLength(4);
+    for (const event of events()) {
+      expect(event).not.toHaveProperty("http.route");
+    }
+    for (const span of spans) {
+      expect(span.attributes).not.toHaveProperty("http.route");
+      expect(span.attributes).not.toHaveProperty("http.target");
+    }
+  });
+
+  it("keeps the route Next.js named, and leaves spans of another kind alone", () => {
+    const { spans, exporter } = snapshotExporter();
+    const { tracer, events } = setUpTelemetry({ exporter });
+
+    tracer.startActiveSpan("GET /api/trpc/[trpc]/route", { kind: SpanKind.SERVER, attributes: { "http.method": "GET", "next.span_type": "BaseServer.handleRequest" } }, (root) => {
+      tracer.startSpan("GET /api/other/route", { attributes: { "next.span_type": "AppRouteRouteHandlers.runHandler" } }).end();
+      root.setAttributes({ "http.route": "/api/trpc/[trpc]", "next.route": "/api/trpc/[trpc]" });
+      root.end();
+    });
+
+    expect(events()[0]).toMatchObject({ name: "GET /api/trpc/[trpc]/route", "http.route": "/api/trpc/[trpc]" });
+    expect(spans.find((span) => span.name === "GET /api/other/route")?.attributes).not.toHaveProperty("http.route");
+  });
+});

@@ -47,8 +47,11 @@ interface MirrorWords {
 /** The event the app wrote for an Appointment, as it remembers it: which one, and what it said then. */
 data class WrittenEvent(val eventId: Long, val fingerprint: String)
 
-/** An event in the calendar, and the Appointment its tag names, if it has one of the app's tags. */
-data class CalendarEventRow(val eventId: Long, val appointmentId: String?)
+/**
+ * An event in the calendar, the Appointment its tag names, if it has one of the app's tags, and
+ * when it starts (null when the phone does not say).
+ */
+data class CalendarEventRow(val eventId: Long, val appointmentId: String?, val startMillis: Long? = null)
 
 /** What one step of mirroring does to the calendar. */
 sealed interface MirrorStep {
@@ -141,14 +144,18 @@ object CalendarMirror {
     /**
      * What to do to the calendar so that it has [desired] and nothing else of the app's.
      *
-     * The app's events are those it remembers writing ([written]) and those that carry its tag.
+     * The app's events are those it remembers writing ([written]) and those that carry its tag,
+     * but for a tagged one that starts before [connectedAt] and whose Appointment is not mirrored:
+     * an earlier connection to this calendar (one that was disconnected, or made before the app was
+     * installed again) wrote it, and this connection mirrors nothing from before it, so it stays as
+     * it is, also when its Appointment was canceled or deleted meanwhile.
      * An Appointment's event is the one the app remembers, while the calendar still has it, else
      * one tagged with it. It is changed when what it should say is not what the app wrote, also
      * when it was changed in Google Calendar since, which the app does not see; written again when
      * the calendar no longer has it; and every other event of the app's, a second one tagged with
      * the same Appointment too, is deleted. Events that are not the app's are never touched.
      */
-    fun plan(desired: List<MirrorEvent>, written: Map<String, WrittenEvent>, rows: List<CalendarEventRow>): List<MirrorStep> {
+    fun plan(desired: List<MirrorEvent>, written: Map<String, WrittenEvent>, rows: List<CalendarEventRow>, connectedAt: Instant): List<MirrorStep> {
         val present = rows.map { it.eventId }.toSet()
         val tagged = rows.filter { it.appointmentId != null }.groupBy({ it.appointmentId!! }, { it.eventId })
         val claimed = mutableSetOf<Long>()
@@ -166,7 +173,12 @@ object CalendarMirror {
             current?.let(claimed::add)
         }
 
-        val ours = written.values.map { it.eventId }.toSet() + tagged.values.flatten()
+        val mirrored = desired.map { it.appointmentId }.toSet()
+        val from = connectedAt.toEpochMilli()
+        val ours = written.values.map { it.eventId }.toSet() +
+            rows.filter { row ->
+                row.appointmentId != null && (row.appointmentId in mirrored || row.startMillis == null || row.startMillis >= from)
+            }.map { it.eventId }
 
         rows.filter { it.eventId in ours && it.eventId !in claimed }.forEach { steps += MirrorStep.Delete(it.eventId) }
 

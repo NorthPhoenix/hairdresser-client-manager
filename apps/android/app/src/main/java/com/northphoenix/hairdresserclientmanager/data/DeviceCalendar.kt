@@ -106,13 +106,13 @@ class AndroidPhoneCalendarStore(context: Context, private val alsoLocal: Boolean
 
         resolver.query(
             Events.CONTENT_URI,
-            arrayOf(Events._ID, Events.CUSTOM_APP_URI),
+            arrayOf(Events._ID, Events.CUSTOM_APP_URI, Events.DTSTART),
             "${Events.CALENDAR_ID} = ? AND ${Events.DELETED} = 0",
             arrayOf(calendarId.toString()),
             null,
         )?.use { cursor ->
             while (cursor.moveToNext()) {
-                rows += CalendarEventRow(cursor.getLong(0), CalendarMirror.appointmentOfTag(cursor.getString(1)))
+                rows += CalendarEventRow(cursor.getLong(0), CalendarMirror.appointmentOfTag(cursor.getString(1)), if (cursor.isNull(2)) null else cursor.getLong(2))
             }
         }
 

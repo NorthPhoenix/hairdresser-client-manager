@@ -1,5 +1,24 @@
 [
   {
+    "versionCode": 36,
+    "versionName": "1.34.0",
+    "date": "2026-12-07",
+    "notes": {
+      "ru": [
+        "Если календарь телефона подключить заново, события прошедших визитов в нём остаются, а не удаляются",
+        "Заметка или своя сумма, которые не сохранились из-за связи уже после выхода с экрана записи, возвращаются в своё поле: их можно сохранить ещё раз",
+        "Поиск клиента по номеру с кодом страны (+1 512 …) находит и тех, у кого номер записан без него",
+        "Окно, открытое, пока сохранялось другое (например, формула во время сохранения цены), больше не закрывается само, когда приходит ответ на первое сохранение"
+      ],
+      "en": [
+        "Connecting the phone's calendar again keeps the events of past visits instead of deleting them",
+        "A note or custom total whose save failed after leaving the Appointment screen comes back into its field, ready to save again",
+        "Searching for a Client by a number with the country code (+1 512 …) also finds Clients whose number is saved without it",
+        "A sheet opened while another one was saving (say, a formula while a price saved) no longer closes by itself when the first save is answered"
+      ]
+    }
+  },
+  {
     "versionCode": 35,
     "versionName": "1.33.0",
     "date": "2026-12-04",

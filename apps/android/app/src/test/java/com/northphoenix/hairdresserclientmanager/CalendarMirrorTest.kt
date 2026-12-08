@@ -181,7 +181,7 @@ class CalendarMirrorTest {
 
     @Test
     fun `an Appointment without an event gets one`() {
-        val steps = CalendarMirror.plan(listOf(event("a1")), emptyMap(), emptyList())
+        val steps = CalendarMirror.plan(listOf(event("a1")), emptyMap(), emptyList(), connectedAt)
 
         assertEquals(listOf(MirrorStep.Insert(event("a1"))), steps)
     }
@@ -190,7 +190,7 @@ class CalendarMirrorTest {
     fun `an event that says what it should is kept`() {
         val written = mapOf("a1" to WrittenEvent(7, event("a1").fingerprint))
 
-        val steps = CalendarMirror.plan(listOf(event("a1")), written, listOf(CalendarEventRow(7, "a1")))
+        val steps = CalendarMirror.plan(listOf(event("a1")), written, listOf(CalendarEventRow(7, "a1")), connectedAt)
 
         assertEquals(listOf(MirrorStep.Keep("a1", written.getValue("a1"))), steps)
     }
@@ -199,7 +199,7 @@ class CalendarMirrorTest {
     fun `an event that should say something else is changed`() {
         val written = mapOf("a1" to WrittenEvent(7, event("a1").fingerprint))
 
-        val steps = CalendarMirror.plan(listOf(event("a1", title = "Миша")), written, listOf(CalendarEventRow(7, "a1")))
+        val steps = CalendarMirror.plan(listOf(event("a1", title = "Миша")), written, listOf(CalendarEventRow(7, "a1")), connectedAt)
 
         assertEquals(listOf(MirrorStep.Update(7, event("a1", title = "Миша"))), steps)
     }
@@ -208,14 +208,14 @@ class CalendarMirrorTest {
     fun `an event deleted in Google Calendar is written again`() {
         val written = mapOf("a1" to WrittenEvent(7, event("a1").fingerprint))
 
-        val steps = CalendarMirror.plan(listOf(event("a1")), written, emptyList())
+        val steps = CalendarMirror.plan(listOf(event("a1")), written, emptyList(), connectedAt)
 
         assertEquals(listOf(MirrorStep.Insert(event("a1"))), steps)
     }
 
     @Test
     fun `an event the app does not remember is found by its tag and written over`() {
-        val steps = CalendarMirror.plan(listOf(event("a1")), emptyMap(), listOf(CalendarEventRow(9, "a1")))
+        val steps = CalendarMirror.plan(listOf(event("a1")), emptyMap(), listOf(CalendarEventRow(9, "a1")), connectedAt)
 
         assertEquals(listOf(MirrorStep.Update(9, event("a1"))), steps)
     }
@@ -224,7 +224,7 @@ class CalendarMirrorTest {
     fun `the event the app remembers is kept even when Google dropped its tag`() {
         val written = mapOf("a1" to WrittenEvent(7, event("a1").fingerprint))
 
-        val steps = CalendarMirror.plan(listOf(event("a1")), written, listOf(CalendarEventRow(7, null)))
+        val steps = CalendarMirror.plan(listOf(event("a1")), written, listOf(CalendarEventRow(7, null)), connectedAt)
 
         assertEquals(listOf(MirrorStep.Keep("a1", written.getValue("a1"))), steps)
     }
@@ -233,7 +233,7 @@ class CalendarMirrorTest {
     fun `the event of an Appointment that is no longer mirrored is deleted`() {
         val written = mapOf("gone" to WrittenEvent(7, "x"))
 
-        val steps = CalendarMirror.plan(emptyList(), written, listOf(CalendarEventRow(7, "gone"), CalendarEventRow(8, "tagged-only")))
+        val steps = CalendarMirror.plan(emptyList(), written, listOf(CalendarEventRow(7, "gone"), CalendarEventRow(8, "tagged-only")), connectedAt)
 
         assertEquals(listOf(MirrorStep.Delete(7), MirrorStep.Delete(8)), steps)
     }
@@ -242,15 +242,69 @@ class CalendarMirrorTest {
     fun `a second event tagged with the same Appointment is deleted`() {
         val written = mapOf("a1" to WrittenEvent(7, event("a1").fingerprint))
 
-        val steps = CalendarMirror.plan(listOf(event("a1")), written, listOf(CalendarEventRow(7, "a1"), CalendarEventRow(8, "a1")))
+        val steps = CalendarMirror.plan(listOf(event("a1")), written, listOf(CalendarEventRow(7, "a1"), CalendarEventRow(8, "a1")), connectedAt)
 
         assertEquals(listOf(MirrorStep.Keep("a1", written.getValue("a1")), MirrorStep.Delete(8)), steps)
     }
 
     @Test
     fun `events that are not the app's are never touched`() {
-        val steps = CalendarMirror.plan(emptyList(), emptyMap(), listOf(CalendarEventRow(3, null), CalendarEventRow(4, null)))
+        val steps = CalendarMirror.plan(emptyList(), emptyMap(), listOf(CalendarEventRow(3, null), CalendarEventRow(4, null)), connectedAt)
 
         assertTrue(steps.isEmpty())
+    }
+
+    // --- an earlier connection to the same calendar ---
+
+    private val connectionStart = Instant.parse("2026-12-04T18:00:00Z")
+    private val before = connectionStart.minusSeconds(3 * 24 * 3600).toEpochMilli()
+    private val after = connectionStart.plusSeconds(3 * 24 * 3600).toEpochMilli()
+
+    @Test
+    fun `an earlier connection's event that starts before this connection stays as it is`() {
+        val steps = CalendarMirror.plan(emptyList(), emptyMap(), listOf(CalendarEventRow(7, "past", before), CalendarEventRow(8, "deleted-ahead", after)), connectionStart)
+
+        // The past Appointment's event is left, also when the Appointment is gone; that of one ahead that is gone is the app's to delete.
+        assertEquals(listOf(MirrorStep.Delete(8)), steps)
+    }
+
+    @Test
+    fun `an event starting as the connection was made is the app's`() {
+        val steps = CalendarMirror.plan(emptyList(), emptyMap(), listOf(CalendarEventRow(7, "gone", connectionStart.toEpochMilli())), connectionStart)
+
+        assertEquals(listOf(MirrorStep.Delete(7)), steps)
+    }
+
+    @Test
+    fun `an event this connection wrote is the app's, also once its Appointment was moved to before the connection`() {
+        val written = mapOf("moved" to WrittenEvent(7, "x"))
+
+        val steps = CalendarMirror.plan(emptyList(), written, listOf(CalendarEventRow(7, "moved", before)), connectionStart)
+
+        assertEquals(listOf(MirrorStep.Delete(7)), steps)
+    }
+
+    @Test
+    fun `an earlier connection's event of an Appointment mirrored now is written over, wherever it starts`() {
+        val steps = CalendarMirror.plan(listOf(event("a1")), emptyMap(), listOf(CalendarEventRow(9, "a1", before)), connectionStart)
+
+        assertEquals(listOf(MirrorStep.Update(9, event("a1"))), steps)
+    }
+
+    @Test
+    fun `every event tagged with an Appointment mirrored now is the app's, wherever it starts`() {
+        val rows = listOf(CalendarEventRow(8, "a1", after), CalendarEventRow(9, "a1", before))
+
+        val steps = CalendarMirror.plan(listOf(event("a1")), emptyMap(), rows, connectionStart)
+
+        // One is written over, the second one is deleted, as any second event of an Appointment.
+        assertEquals(listOf(MirrorStep.Update(8, event("a1")), MirrorStep.Delete(9)), steps)
+    }
+
+    @Test
+    fun `a tagged event whose start the phone does not give is the app's, as before`() {
+        val steps = CalendarMirror.plan(emptyList(), emptyMap(), listOf(CalendarEventRow(7, "gone", null)), connectionStart)
+
+        assertEquals(listOf(MirrorStep.Delete(7)), steps)
     }
 }

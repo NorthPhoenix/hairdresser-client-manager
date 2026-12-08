@@ -116,6 +116,18 @@ class ContactImportListTest {
         assertEquals(7, items.size)
     }
 
+    @Test
+    fun `a name that starts with an invisible character is listed under its first letter`() {
+        val rows = ContactImportList.rows(
+            listOf(candidate(1, "\u200EOlga", "5120000001"), candidate(2, "Bob", "5120000002"), candidate(3, "42", "5120000003")),
+            emptyList(),
+            cyrillicFirst = true,
+        )
+
+        assertEquals(listOf(2L, 1L, 3L), rows.map { it.candidate.id })
+        assertEquals(listOf("B", "O", "#"), ContactImportList.items(rows).filterIsInstance<ImportItem.Header>().map { it.letter })
+    }
+
     // --- Clients already ---
 
     @Test
@@ -183,5 +195,24 @@ class ContactImportListTest {
         assertEquals(listOf(2L), ContactImportList.filter(rows, "7375550100").map { it.candidate.id })
         assertEquals(listOf(1L), ContactImportList.filter(rows, "(512) 111").map { it.candidate.id })
         assertEquals(2, ContactImportList.filter(rows, "512").size)
+    }
+
+    @Test
+    fun `a search that is a number finds it with or without its country code, as the Clients View does`() {
+        val numbers = ContactImportList.rows(
+            listOf(candidate(1, "Form", "(512) 111-2222"), candidate(2, "Moscow", "+7 916 555-01-01"), candidate(3, "Full", "+1 737 555 0100")),
+            emptyList(),
+            cyrillicFirst = true,
+        )
+        fun found(search: String) = ContactImportList.filter(numbers, search).map { it.candidate.id }
+
+        assertEquals(listOf(1L), found("+1 512 111"))
+        assertEquals(listOf(1L), found("+15121112222"))
+        assertEquals(listOf(2L), found("8 916 555"))
+        assertEquals(listOf(2L), found("916 555"))
+        assertEquals(listOf(3L), found("737 555"))
+        assertEquals(listOf(3L), found("+1 737"))
+        // Copied with the invisible direction marks around it.
+        assertEquals(listOf(1L), found("\u202A+1 512-111-2222\u202C"))
     }
 }

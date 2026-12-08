@@ -19,6 +19,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
@@ -53,6 +54,7 @@ import com.northphoenix.hairdresserclientmanager.ui.components.ScreenPadding
 import com.northphoenix.hairdresserclientmanager.ui.components.SubScreen
 import com.northphoenix.hairdresserclientmanager.ui.components.SwitchRow
 import com.northphoenix.hairdresserclientmanager.ui.components.Tag
+import com.northphoenix.hairdresserclientmanager.ui.components.rememberOpenSheet
 import com.northphoenix.hairdresserclientmanager.ui.components.rememberRequestKey
 import com.northphoenix.hairdresserclientmanager.ui.components.TextAction
 
@@ -91,7 +93,9 @@ fun ServiceMenuScreen(viewModel: AppViewModel, onBack: () -> Unit) {
     val load = menu.state
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val saving by viewModel.saving.collectAsStateWithLifecycle()
-    var editor by rememberSaveable(stateSaver = MenuEditor.Saver) { mutableStateOf<MenuEditor?>(null) }
+    // A save closes the opening of the editor it was made in, not an editor opened since (see OpenSheet).
+    val editors = rememberOpenSheet(MenuEditor.Saver)
+    var editor by editors
 
     SubScreen(
         title = stringResource(R.string.service_menu_title),
@@ -143,7 +147,13 @@ fun ServiceMenuScreen(viewModel: AppViewModel, onBack: () -> Unit) {
         // own, so it comes back after Android has recreated the screen, also before the menu has loaded.
         var name by rememberSaveable(current) { mutableStateOf(items.firstOrNull { it.id == editedId }?.name.orEmpty()) }
         var group by rememberSaveable(current) { mutableStateOf(items.firstOrNull { it.id == editedId }?.group.orEmpty()) }
-        var travelFee by rememberSaveable(current) { mutableStateOf(items.firstOrNull { it.id == editedId }?.travelFee ?: false) }
+        // Null until the Stylist flips the switch: it follows the item, whose mark a save of another item can take (MenuItemValues.travelFee).
+        var travelFeeFlipped by rememberSaveable(current) { mutableStateOf<Boolean?>(null) }
+        val edited = items.firstOrNull { it.id == editedId }
+        // What the switch last showed from the menu, saved with the editor for while the menu is read again after Android ended the app.
+        var travelFeeShown by rememberSaveable(current) { mutableStateOf(edited?.travelFee ?: false) }
+        LaunchedEffect(edited?.travelFee) { edited?.let { travelFeeShown = it.travelFee } }
+        val travelFee = MenuItemValues.travelFee(travelFeeFlipped, edited, travelFeeShown)
         var price by rememberSaveable(current) {
             mutableStateOf(items.firstOrNull { it.id == editedId }?.let { Money.centsToPrice(it.defaultPriceCents) }.orEmpty())
         }
@@ -166,7 +176,7 @@ fun ServiceMenuScreen(viewModel: AppViewModel, onBack: () -> Unit) {
                 placeholder = "0.00",
                 refusal = Money.parse(price).takeIf { price == refusedPrice },
             )
-            TravelFeeField(travelFee, { travelFee = it }, replaces = items.firstOrNull { it.travelFee && it.id != editedId }?.takeIf { travelFee })
+            TravelFeeField(travelFee, { travelFeeFlipped = it }, replaces = items.firstOrNull { it.travelFee && it.id != editedId }?.takeIf { travelFee })
             PrimaryButton(
                 stringResource(if (editedId == null) R.string.create_service_menu_item else R.string.save_service_menu_item),
                 onClick = {
@@ -178,7 +188,8 @@ fun ServiceMenuScreen(viewModel: AppViewModel, onBack: () -> Unit) {
                         viewModel.notify(R.string.service_name_required, isError = true)
                     } else if (amount is Amount.Valid) {
                         MenuItemValues.of(name, amount.cents, group, travelFee)?.let { values ->
-                            viewModel.saveServiceMenuItem(editedId, values, requestKey) { editor = null }
+                            // An item's editor opened again was filled in before the save; the one for a new item starts empty.
+                            viewModel.saveServiceMenuItem(editedId, values, requestKey, onSuccess = editors.closerAfterSave(sameAgainToo = editedId != null))
                         }
                     }
                 },

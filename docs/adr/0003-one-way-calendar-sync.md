@@ -18,7 +18,7 @@ The screen can tell whether the phone's auto-sync is on, but not whether one acc
 
 What an event shows depends on many changes besides those of its Appointment: a Client's new name or address, a Client Merge, a Client deleted from a group Appointment, a new salon address. Instead of following each of them, the app compares: it builds the events the Appointments should have now (from `appointment.list`), compares them with the events it wrote, and creates, changes or deletes what differs. It does this after every change the Stylist makes in the app, and when the app is opened.
 
-To know its events the app keeps, on the phone, which event it wrote for which Appointment and what it wrote then. It also tags each event with the Appointment (`CUSTOM_APP_URI`). An event whose Appointment is not there any more, or is canceled, is deleted. An event that was deleted in Google Calendar is written again. One that was edited there is replaced the next time its Appointment changes. That list is device-local bookkeeping about the copy, not domain data (ADR 0009).
+To know its events the app keeps, on the phone, which event it wrote for which Appointment and what it wrote then. It also tags each event with the Appointment (`CUSTOM_APP_URI`). An event whose Appointment is not there any more, or is canceled, is deleted (but for an earlier connection's events, see "What is mirrored"). An event that was deleted in Google Calendar is written again. One that was edited there is replaced the next time its Appointment changes. That list is device-local bookkeeping about the copy, not domain data (ADR 0009).
 
 ## What is mirrored
 
@@ -42,7 +42,7 @@ Mirrored events include the names of the Services, the other Clients of a group 
 
 Calendar sync failures are non-blocking: the Appointment remains saved in the app. When the phone cannot mirror for a reason the Stylist can fix (calendar access was taken away, the calendar is gone from the phone), Home and the Calendar Integration screen say what to do. A failure that passes on its own, such as no connection to the server, is retried on the next change or opening.
 
-Disconnecting stops the mirroring and leaves the events that were mirrored in the calendar.
+Disconnecting stops the mirroring and leaves the events that were mirrored in the calendar. Connecting again, to the same calendar or after the app was installed again, starts a new connection, which mirrors nothing from before it: the events of an earlier connection that start before the new one are left as they are, also those of Appointments canceled or deleted meanwhile; an Appointment it mirrors takes over its event by the tag, wherever that event starts; and an event that starts from the new connection on whose Appointment it does not mirror is deleted.
 
 ## Consequences
 
