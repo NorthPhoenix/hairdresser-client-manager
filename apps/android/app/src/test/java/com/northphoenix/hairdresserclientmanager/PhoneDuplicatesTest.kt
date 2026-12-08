@@ -98,6 +98,9 @@ class PhoneDuplicatesTest {
 
         assertFalse(ClientRules.isDuplicatePhone(saidBySon, editingClientId = "a", phone = "(512) 917-4528"))
         assertFalse(ClientRules.isDuplicatePhone(saidBySon, editingClientId = "b", phone = "(512) 917-4528"))
+        // A form whose Client the list does not hold (yet): the other Client's word still counts.
+        assertFalse(ClientRules.isDuplicatePhone(listOf(son.copy(distinctFromIds = listOf("a"))), editingClientId = "a", phone = "5129174528"))
+        assertTrue(ClientRules.isDuplicatePhone(listOf(son), editingClientId = "a", phone = "5129174528"))
     }
 
     @Test
