@@ -90,7 +90,7 @@ Run these steps locally when you are ready to wire providers:
 
    `DATABASE_URL` is what the app connects with; on Neon use the pooled connection string (the `-pooler` host). `DATABASE_URL_UNPOOLED` is the direct connection string and is optional: when it is set, `pnpm db:push` uses it, because schema pushes must not go through a connection pooler. With the Neon CLI (`mise exec -- neon`), `neon link` and `neon env pull` write both variables to `.env.local` at the repository root; copy them from there.
 
-   The server keeps a database connection it is not using open for 4 minutes (`packages/db/src/index.ts`), so that the requests of the Stylist's next return to the app find it open. That is shorter than the 5 minutes after which Neon suspends a database that nobody uses, which can end its connections; if the database is set to suspend sooner, make the server's time shorter than that too.
+   The server keeps a database connection it is not using open for 4 minutes (`packages/db/src/index.ts`), so that the requests of the Stylist's next return to the app find it open. That is shorter than the 5 minutes after which Neon suspends the compute of a database that nobody uses, which can end its connections; if the database is set to suspend sooner, make the server's time shorter than that too.
 
 8. Validate and push the Prisma schema:
 

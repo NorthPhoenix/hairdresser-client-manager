@@ -29,18 +29,20 @@ if (!databaseUrl) {
  * the Stylist comes back to the app a minute or so apart while working, and each return sends a
  * dozen requests at once, which then all connected again, up to four connections for one request
  * (Prisma runs a read's relation queries side by side). Kept for 4 minutes, they are there for the
- * next return. Not longer: Neon suspends a database unused for 5 minutes, which can end its
- * connections, and network gateways (AWS's, after 350 s) drop an idle connection without a word.
- * An instance frozen between requests (Vercel) runs no timer meanwhile; the overdue one fires as
- * it wakes. A connection the database ended while the instance was frozen is dropped as it wakes,
- * and its requests connect again (tried with a stopped local server, past this time and within it).
+ * next return. Not longer: Neon suspends the database's compute after 5 minutes unused, which can
+ * end its connections, and network gateways (AWS's, after 350 s) drop an idle connection without a
+ * word. An instance frozen between requests (Vercel) runs no timer meanwhile; the overdue one
+ * usually fires as it wakes, before a request takes the connection (a tRPC request first waits for
+ * its sign-in check). A connection the database ended while the instance was frozen is dropped as
+ * it wakes, and its requests connect again (tried with a stopped local server, past this time and
+ * within it).
  */
 const idleConnectionMs = 4 * 60_000;
 
 const adapter = new PrismaPg({
   connectionString: databaseUrl,
   idleTimeoutMillis: idleConnectionMs,
-  // A script that is done (the seed, say) exits at once rather than when its last connection times out.
+  // A process that is done but never disconnects (an ad-hoc script) exits at once rather than when its last connection times out.
   allowExitOnIdle: true
 });
 
