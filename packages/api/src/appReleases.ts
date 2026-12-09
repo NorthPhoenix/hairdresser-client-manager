@@ -147,6 +147,11 @@ export function shouldRecordAppVersion(stylist: SeenAppVersion, version: AppVers
  * write leaves `updatedAt` alone: it is the version of the Stylist's settings, which this does not
  * change (docs/adr/0015). It is one statement and needs no lock. A failure is logged and does not
  * fail the request: the request is not about this.
+ *
+ * The statement checks again what [shouldRecordAppVersion] checked on the row the request read:
+ * the requests of an app open after an hour away all read the row before any of them has written
+ * it, and the database lets only the first of them write. The others wait for its row lock, find
+ * the version seen just now, and leave the row as it is.
  */
 export async function recordAppVersion(db: Db, stylist: { id: string } & SeenAppVersion, version: AppVersion | null, now = new Date()) {
   if (!version) {
@@ -161,8 +166,19 @@ export async function recordAppVersion(db: Db, stylist: { id: string } & SeenApp
     return;
   }
 
+  // Seen at or before this, the version is written again (as in shouldRecordAppVersion).
+  const staleFrom = new Date(now.getTime() - appVersionSeenFor);
+
   try {
-    await db.$executeRaw`UPDATE "Stylist" SET "appVersionCode" = ${version.code}, "appVersionName" = ${version.name}, "appVersionSeenAt" = ${now} WHERE "id" = ${stylist.id}`;
+    const written = await db.$executeRaw`UPDATE "Stylist" SET "appVersionCode" = ${version.code}, "appVersionName" = ${version.name}, "appVersionSeenAt" = ${now} WHERE "id" = ${stylist.id} AND ("appVersionSeenAt" IS NULL OR "appVersionSeenAt" <= ${staleFrom} OR "appVersionCode" IS DISTINCT FROM ${version.code} OR "appVersionName" IS DISTINCT FROM ${version.name})`;
+
+    if (written === 0) {
+      // Another request of the same app open wrote it after this one read the row.
+      annotate({ "app.version_write": "skipped_written_meanwhile" });
+
+      return;
+    }
+
     annotate({ "app.version_write": "written", "app.version_changed": stylist.appVersionCode !== version.code });
   } catch (error) {
     annotate({ "app.version_write": "failed" });
