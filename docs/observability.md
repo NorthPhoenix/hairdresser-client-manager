@@ -574,7 +574,7 @@ What the code adds to the event for each part of the domain. Rows are sorted by 
 | `app.version_changed` | bool | The write changed the version code. Written by `recordAppVersion`. |
 | `app.version_name_valid` | bool | The version name header was valid. Written by `appVersionFromHeaders`. |
 | `app.version_state` | string | `valid`, `absent` (app before 1.4.0) or `invalid` header. Written by `appVersionFromHeaders`. |
-| `app.version_write` | string | `written`, `skipped_no_version`, `skipped_seen_within_hour`, `failed` (handled error `app_version_write_failed`). Written by `recordAppVersion`. |
+| `app.version_write` | string | `written`, `skipped_no_version`, `skipped_seen_within_hour`, `skipped_written_meanwhile` (the row needed it when the request read it, but another request, such as one of the same app open, wrote it first; only the first of an app open's requests writes), `failed` (handled error `app_version_write_failed`). Written by `recordAppVersion`. |
 | `auth.signed_in`, `auth.user_id` | bool, string | As for tRPC; the upload route has no procedure chain. Written by `authorizePhotoUpload`. The upload route reads the sign-in with `signedInUserId`, as the tRPC route does, which also writes `auth.has_authorization_header`, `auth.has_cookie_header`, `auth.signed_out_reason` and `auth.sign_in_fallback` (see tRPC). |
 | `page.kind` | string | `home` (the index), `profile_share` (a Profile Share page that is shown) or `unavailable` (not-found page). Written by `app/page.tsx`, `app/profile-shares/[token]/page.tsx`, `app/not-found.tsx`. |
 | `page.language` | string | Language the page was drawn in. Written by same. |

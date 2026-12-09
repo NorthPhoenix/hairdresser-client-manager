@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it, vi } from "vitest";
+import { traceRequest } from "@hcm/telemetry";
+import { setUpTelemetry, tearDownTelemetry } from "@hcm/telemetry/testing";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   appReleases,
   appVersionFromHeaders,
@@ -300,6 +302,64 @@ describe("recording the app version a Stylist uses", () => {
     await recordAppVersion({ $executeRaw: executeRaw } as unknown as TRPCContext["db"], { id: "stylist_9" }, version, now);
 
     expect(executeRaw).toHaveBeenCalledTimes(1);
-    expect((executeRaw.mock.calls[0] as unknown[]).slice(1)).toEqual([6, "1.4.0", now, "stylist_9"]);
+    expect((executeRaw.mock.calls[0] as unknown[]).slice(1, 5)).toEqual([6, "1.4.0", now, "stylist_9"]);
+  });
+
+  // The requests of an app open after an hour away all read the row before any of them writes it.
+  it("writes only where the row still needs it, as the check of the row the request read", async () => {
+    const executeRaw = vi.fn().mockResolvedValue(1);
+
+    await recordAppVersion({ $executeRaw: executeRaw } as unknown as TRPCContext["db"], { id: "stylist_9" }, version, now);
+
+    const [strings, ...values] = executeRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+    const statement = strings.join("?");
+
+    expect(statement).toContain(
+      'WHERE "id" = ? AND ("appVersionSeenAt" IS NULL OR "appVersionSeenAt" <= ? OR "appVersionCode" IS DISTINCT FROM ? OR "appVersionName" IS DISTINCT FROM ?)'
+    );
+    expect(values.slice(4)).toEqual([new Date(now.getTime() - appVersionSeenFor), 6, "1.4.0"]);
+  });
+
+  it("compares a version without a name as one without a name", async () => {
+    const executeRaw = vi.fn().mockResolvedValue(1);
+
+    await recordAppVersion({ $executeRaw: executeRaw } as unknown as TRPCContext["db"], { id: "stylist_9" }, { code: 6, name: null }, now);
+
+    expect((executeRaw.mock.calls[0] as unknown[]).slice(1)).toEqual([6, null, now, "stylist_9", new Date(now.getTime() - appVersionSeenFor), 6, null]);
+  });
+
+  describe("in the event of the request", () => {
+    let telemetry: ReturnType<typeof setUpTelemetry>;
+
+    beforeEach(() => {
+      telemetry = setUpTelemetry();
+    });
+
+    afterEach(tearDownTelemetry);
+
+    async function record(rowsWritten: number, stylist: { id: string } & Parameters<typeof shouldRecordAppVersion>[0]) {
+      const executeRaw = vi.fn().mockResolvedValue(rowsWritten);
+
+      await traceRequest({ method: "POST", route: "/api/trpc/[trpc]" }, async () => {
+        await recordAppVersion({ $executeRaw: executeRaw } as unknown as TRPCContext["db"], stylist, version, now);
+        return { status: 200 };
+      });
+
+      return telemetry.events()[0];
+    }
+
+    it("says written when the statement wrote the row", async () => {
+      expect(await record(1, { id: "stylist_9", appVersionCode: 5 })).toMatchObject({
+        "app.version_write": "written",
+        "app.version_changed": true
+      });
+    });
+
+    it("says written meanwhile when another request of the same app open wrote it first", async () => {
+      const event = await record(0, { id: "stylist_9", appVersionCode: 5 });
+
+      expect(event).toMatchObject({ "app.version_write": "skipped_written_meanwhile" });
+      expect(event).not.toHaveProperty("app.version_changed");
+    });
   });
 });
