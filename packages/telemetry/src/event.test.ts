@@ -115,6 +115,22 @@ describe("the wide event", () => {
     expect(reused).toMatchObject({ "db.connect_count": 0, "db.connect_ms": 0, "slowest_span.name": "db:Stylist.findUnique" });
   });
 
+  it("leaves the failure of a connection to the code that handles the query's failure", async () => {
+    const { events } = setUpTelemetry();
+    const hcm = trace.getTracer(tracerName);
+
+    await traced("db.warm_up", async () => {
+      const span = hcm.startSpan("db.connect");
+
+      span.recordException(Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5432"), { code: "ECONNREFUSED" }));
+      span.setStatus({ code: SpanStatusCode.ERROR });
+      span.end();
+      recordError(new Error("Can't reach database server"), { handled: true, reason: "database_warm_up_failed" });
+    });
+
+    expect(events()[0]).toMatchObject({ outcome: "success", "error.reason": "database_warm_up_failed", "error.count": 1, "db.connect_count": 1 });
+  });
+
   it("continues an incoming traceparent", async () => {
     const { events } = setUpTelemetry();
     const traceId = "4bf92f3577b34da6a3ce929d0e0e4736";

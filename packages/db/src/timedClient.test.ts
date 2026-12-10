@@ -1,4 +1,4 @@
-import { traced, traceRequest } from "@hcm/telemetry";
+import { recordError, traced, traceRequest } from "@hcm/telemetry";
 import { setUpTelemetry, tearDownTelemetry } from "@hcm/telemetry/testing";
 import pg from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,12 +9,22 @@ afterEach(() => {
   tearDownTelemetry();
 });
 
-/** pg's own opening of a connection, standing in for a database: it takes [ms] and then succeeds or fails. */
-function connectingTakes(ms: number, failure?: Error) {
-  return vi.spyOn(pg.Client.prototype, "connect").mockImplementation(function (this: pg.Client) {
-    return new Promise<pg.Client>((resolve, reject) => setTimeout(() => (failure ? reject(failure) : resolve(this)), ms));
+type Answer = (...args: unknown[]) => void;
+
+/**
+ * pg's own opening of a connection, standing in for a database: after [ms] it calls back as pg
+ * does, with the client or with [failure]. [then] runs right after that call, inside pg's turn.
+ */
+function connectingTakes(ms: number, failure?: Error, then?: () => void) {
+  return vi.spyOn(pg.Client.prototype, "connect").mockImplementation(function (this: pg.Client, callback?: Answer) {
+    setTimeout(() => {
+      callback?.(...(failure ? [failure] : [null, this]));
+      then?.();
+    }, ms);
   } as never);
 }
+
+const refused = () => Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5432"), { code: "ECONNREFUSED" });
 
 describe("TimedClient", () => {
   it("opens its connection in a db.connect span of the request it is opened for", async () => {
@@ -34,24 +44,68 @@ describe("TimedClient", () => {
     expect(events()[0]?.["db.connect_ms"]).toBeGreaterThanOrEqual(20);
   });
 
-  it("answers the pool's callback as pg does, also when opening fails", async () => {
+  it("answers the pool's callback with what pg answered, within pg's own turn", async () => {
+    setUpTelemetry();
+    let calledBack = false;
+    let calledBackInPgsTurn: boolean | undefined;
+
+    connectingTakes(1, undefined, () => (calledBackInPgsTurn = calledBack));
+    const opened = new TimedClient();
+    const answer = await new Promise<unknown[]>((resolve) =>
+      opened.connect((...args: unknown[]) => {
+        calledBack = true;
+        resolve(args);
+      })
+    );
+
+    expect(answer).toEqual([null, opened]);
+    // The pool starts listening for the connection's errors in this callback, so it may not wait for a promise step.
+    expect(calledBackInPgsTurn).toBe(true);
+
+    const failure = refused();
+
+    connectingTakes(1, failure);
+    const failed = await new Promise<unknown[]>((resolve) => new TimedClient().connect((...args: unknown[]) => resolve(args)));
+
+    expect(failed).toEqual([failure]);
+  });
+
+  it("leaves a failure the code handles handled, and counts the connection", async () => {
     const { events } = setUpTelemetry();
-    const refused = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5432"), { code: "ECONNREFUSED" });
+    const failure = refused();
 
+    connectingTakes(1, failure);
+    // As apps/web/server/warmDatabase.ts does when the database is away.
     await traced("db.warm_up", async () => {
-      connectingTakes(1);
-      const opened = new TimedClient();
-      const answer = await new Promise<unknown[]>((resolve) => opened.connect((...args: unknown[]) => resolve(args)));
-
-      expect(answer).toEqual([null, opened]);
-
-      connectingTakes(1, refused);
-      const failure = await new Promise<unknown[]>((resolve) => new TimedClient().connect((...args: unknown[]) => resolve(args)));
-
-      expect(failure).toEqual([refused]);
+      try {
+        await new TimedClient().connect();
+      } catch (error) {
+        recordError(error, { handled: true, reason: "database_warm_up_failed" });
+      }
     });
 
-    expect(events()[0]).toMatchObject({ event: "hcm.task", name: "db.warm_up", "db.connect_count": 2 });
+    expect(events()[0]).toMatchObject({
+      event: "hcm.task",
+      name: "db.warm_up",
+      outcome: "success",
+      "error.reason": "database_warm_up_failed",
+      "error.handled": true,
+      "error.count": 1,
+      "db.connect_count": 1
+    });
+  });
+
+  it("throws at once what pg throws at once", () => {
+    setUpTelemetry();
+    const callback = vi.fn();
+
+    vi.spyOn(pg.Client.prototype, "connect").mockImplementation(() => {
+      throw new RangeError("Port should be >= 0 and < 65536.");
+    });
+
+    expect(() => new TimedClient().connect(callback)).toThrow(RangeError);
+    expect(() => new TimedClient().connect()).toThrow(RangeError);
+    expect(callback).not.toHaveBeenCalled();
   });
 
   it("is the connection a pool opens", async () => {

@@ -15,16 +15,30 @@ export class TimedClient extends pg.Client {
   override connect(): Promise<pg.Client>;
   override connect(callback: ConnectCallback): void;
   override connect(callback?: ConnectCallback): Promise<pg.Client> | void {
-    const connecting = traced("db.connect", () => super.connect());
+    const connecting = traced("db.connect", () => {
+      let settle: (error: Error | null) => void = () => undefined;
+      const opened = new Promise<pg.Client>((resolve, reject) => {
+        settle = (error) => (error ? reject(error) : resolve(this));
+      });
+
+      // pg answers as it does without this class. Whatever it throws at once (a malformed port)
+      // reaches the caller at once, as before; the span then ends with it.
+      super.connect(((...answer: [Error | null, pg.Client?]) => {
+        settle(answer[0]);
+        // Called right away with what pg answered, not a promise step later: the pool listens for
+        // the connection's errors from inside it, and an error the server sends right after the
+        // connection is ready would otherwise find nobody listening and end the process.
+        (callback as ((...args: unknown[]) => void) | undefined)?.(...answer);
+      }) as ConnectCallback);
+
+      return opened;
+    });
 
     if (!callback) {
       return connecting;
     }
 
-    // The pool passes a callback. It is called as pg calls it, with nothing else thrown or left unhandled.
-    connecting.then(
-      (client) => (callback as (error: null, client: pg.Client) => void)(null, client),
-      (error: unknown) => (callback as (error: Error) => void)(error instanceof Error ? error : new Error(String(error)))
-    );
+    // The callback has the failure.
+    connecting.catch(() => undefined);
   }
 }

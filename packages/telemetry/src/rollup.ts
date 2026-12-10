@@ -106,6 +106,7 @@ export function addChild(state: EventState, span: EndedSpan) {
   const rollup = state.rollup;
   const ms = durationMs(span.duration);
   const failed = span.status.code === SpanStatusCode.ERROR;
+  const connecting = span.name === dbConnect && span.instrumentationScope?.name === tracerName;
   let slowestName: string | undefined;
 
   rollup.spanCount += 1;
@@ -150,7 +151,7 @@ export function addChild(state: EventState, span: EndedSpan) {
     // A unit of work this app named with `traced`.
     slowestName = span.name;
 
-    if (span.name === dbConnect) {
+    if (connecting) {
       rollup.dbConnectCount += 1;
       rollup.dbConnectMs += ms;
     }
@@ -163,8 +164,10 @@ export function addChild(state: EventState, span: EndedSpan) {
   }
 
   // An exception that a child span recorded, such as the framework's record of a failed route,
-  // is the request's error when nothing else was recorded.
-  if (failed && state.errors.length === 0 && span.name !== prismaQuery && !isOutgoingHttp(span)) {
+  // is the request's error when nothing else was recorded. Not a connection that failed to open:
+  // the query that needed it fails with it, and the code records that failure or handles it
+  // (`database_warm_up_failed`), as it does a failed query.
+  if (failed && state.errors.length === 0 && span.name !== prismaQuery && !connecting && !isOutgoingHttp(span)) {
     const exception = exceptionOf(span);
 
     if (exception) {
