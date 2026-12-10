@@ -37,6 +37,9 @@ export type Rollup = {
   dbOperationCount: number;
   dbOperations: Map<string, number>;
   dbTransactionCount: number;
+  /** Database connections opened (`db.connect` spans) and their time. */
+  dbConnectCount: number;
+  dbConnectMs: number;
   externalCallCount: number;
   externalCallMs: number;
   externalSlowestMs: number;
@@ -121,6 +124,8 @@ export function newRollup(): Rollup {
     dbOperationCount: 0,
     dbOperations: new Map(),
     dbTransactionCount: 0,
+    dbConnectCount: 0,
+    dbConnectMs: 0,
     externalCallCount: 0,
     externalCallMs: 0,
     externalSlowestMs: 0,

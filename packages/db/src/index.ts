@@ -3,6 +3,7 @@ import { PrismaClient } from "@prisma/client";
 import { config } from "dotenv";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { TimedClient } from "./timedClient";
 
 // Local development keeps the database address in packages/db/.env. A host such as Vercel sets it
 // in the environment and has no such file, which is fine: a missing file is skipped.
@@ -42,6 +43,8 @@ const idleConnectionMs = 4 * 60_000;
 const adapter = new PrismaPg({
   connectionString: databaseUrl,
   idleTimeoutMillis: idleConnectionMs,
+  // Each connection the pool opens is timed in the server log (`db.connect`).
+  Client: TimedClient,
   // A process that is done but never disconnects (an ad-hoc script) exits at once rather than when its last connection times out.
   allowExitOnIdle: true
 });
