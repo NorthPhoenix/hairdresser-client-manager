@@ -27,6 +27,8 @@ export const tracerName = "hcm";
 const prismaQuery = "prisma:client:db_query";
 const prismaOperation = "prisma:client:operation";
 const prismaTransaction = "prisma:client:transaction";
+/** The span of a database connection being opened (`TimedClient` in @hcm/db), named with `traced`. */
+const dbConnect = "db.connect";
 
 const maxOperationKinds = 40;
 const maxHosts = 10;
@@ -147,6 +149,11 @@ export function addChild(state: EventState, span: EndedSpan) {
   } else if (span.instrumentationScope?.name === tracerName) {
     // A unit of work this app named with `traced`.
     slowestName = span.name;
+
+    if (span.name === dbConnect) {
+      rollup.dbConnectCount += 1;
+      rollup.dbConnectMs += ms;
+    }
   }
 
   // Framework spans that wrap the whole request (Next.js's route handler span, Prisma's

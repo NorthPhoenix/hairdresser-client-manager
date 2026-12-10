@@ -151,6 +151,7 @@ export class WideEventProcessor {
       span.setAttributes({
         "db.query_count": rollup.dbQueryCount,
         "db.query_ms": Math.round(rollup.dbQueryMs),
+        "db.connect_count": rollup.dbConnectCount,
         "external.call_count": rollup.externalCallCount,
         "external.call_ms": Math.round(rollup.externalCallMs),
         ...Object.fromEntries(state.counters),

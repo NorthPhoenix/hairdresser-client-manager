@@ -1,6 +1,7 @@
 import { SpanKind, SpanStatusCode, context, trace } from "@opentelemetry/api";
 import { afterEach, describe, expect, it } from "vitest";
 import { maxLineLength } from "./event";
+import { tracerName } from "./rollup";
 import { annotate, increment, recordError, traced, traceRequest } from "./index";
 import { phonePattern, setUpTelemetry, tearDownTelemetry } from "./testSupport";
 
@@ -81,6 +82,37 @@ describe("the wide event", () => {
     expect(event).not.toHaveProperty("db.error_count");
     expect(JSON.stringify(event)).not.toContain("secret");
     expect(event).not.toHaveProperty("error.type");
+  });
+
+  it("counts the database connections a request opened and how long opening them took", async () => {
+    const { events, tracer } = setUpTelemetry();
+    // The tracer of `traced`, which TimedClient in @hcm/db opens its `db.connect` spans with; exact times, so the sums are exact.
+    const hcm = trace.getTracer(tracerName);
+
+    await traceRequest({ method: "POST", route: "/api/trpc/[trpc]" }, async () => {
+      for (const ms of [120, 30]) {
+        const start = Date.now();
+
+        hcm.startSpan("db.connect", { startTime: start }).end(start + ms);
+      }
+      // Named like one, but not opened by this app.
+      const other = Date.now();
+
+      tracer.startSpan("db.connect", { startTime: other }).end(other + 500);
+      await prismaOperation(tracer, "Stylist.findUnique", 10);
+
+      return new Response("ok", { status: 200 });
+    });
+    await traceRequest({ method: "POST", route: "/api/trpc/[trpc]" }, async () => {
+      await prismaOperation(tracer, "Stylist.findUnique", 10);
+
+      return new Response("ok", { status: 200 });
+    });
+
+    const [opened, reused] = events();
+
+    expect(opened).toMatchObject({ "db.connect_count": 2, "db.connect_ms": 150, "db.query_count": 1, "slowest_span.name": "db.connect", "slowest_span.ms": 120 });
+    expect(reused).toMatchObject({ "db.connect_count": 0, "db.connect_ms": 0, "slowest_span.name": "db:Stylist.findUnique" });
   });
 
   it("continues an incoming traceparent", async () => {

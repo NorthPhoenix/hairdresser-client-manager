@@ -140,6 +140,9 @@ importers:
 
   packages/db:
     dependencies:
+      '@hcm/telemetry':
+        specifier: workspace:*
+        version: link:../telemetry
       '@prisma/adapter-pg':
         specifier: latest
         version: 7.8.0
@@ -149,16 +152,25 @@ importers:
       dotenv:
         specifier: latest
         version: 17.4.2
+      pg:
+        specifier: ^8.16.3
+        version: 8.21.0
     devDependencies:
       '@types/node':
         specifier: latest
         version: 25.9.3
+      '@types/pg':
+        specifier: ^8.16.0
+        version: 8.20.0
       prisma:
         specifier: latest
         version: 7.8.0(@types/react-dom@19.2.3(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(typescript@6.0.3)
       typescript:
         specifier: latest
         version: 6.0.3
+      vitest:
+        specifier: 5.1.0
+        version: 5.1.0(@opentelemetry/api@1.9.1)(@types/node@25.9.3)(vite@8.0.16(@types/node@25.9.3)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.0))
 
   packages/shared:
     devDependencies:
@@ -2868,7 +2880,7 @@ snapshots:
   '@jridgewell/trace-mapping@0.3.31':
     dependencies:
       '@jridgewell/resolve-uri': 3.1.2
-      '@jridgewell/sourcemap-codec': 1.5.5
+      '@jridgewell/sourcemap-codec': 1.6.0
 
   '@kurkle/color@0.3.4': {}
 
