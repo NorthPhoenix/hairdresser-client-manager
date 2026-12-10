@@ -152,6 +152,7 @@ export class WideEventProcessor {
         "db.query_count": rollup.dbQueryCount,
         "db.query_ms": Math.round(rollup.dbQueryMs),
         "db.connect_count": rollup.dbConnectCount,
+        "db.connect_ms": Math.round(rollup.dbConnectMs),
         "external.call_count": rollup.externalCallCount,
         "external.call_ms": Math.round(rollup.externalCallMs),
         ...Object.fromEntries(state.counters),

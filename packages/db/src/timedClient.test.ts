@@ -95,7 +95,7 @@ describe("TimedClient", () => {
     });
   });
 
-  it("throws at once what pg throws at once", () => {
+  it("throws at once what pg throws at once, or rejects with it when asked for a promise", async () => {
     setUpTelemetry();
     const callback = vi.fn();
 
@@ -104,8 +104,8 @@ describe("TimedClient", () => {
     });
 
     expect(() => new TimedClient().connect(callback)).toThrow(RangeError);
-    expect(() => new TimedClient().connect()).toThrow(RangeError);
     expect(callback).not.toHaveBeenCalled();
+    await expect(new TimedClient().connect()).rejects.toThrow(RangeError);
   });
 
   it("is the connection a pool opens", async () => {
