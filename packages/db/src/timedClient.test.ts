@@ -96,16 +96,48 @@ describe("TimedClient", () => {
   });
 
   it("throws at once what pg throws at once, or rejects with it when asked for a promise", async () => {
-    setUpTelemetry();
+    const { events } = setUpTelemetry();
     const callback = vi.fn();
 
     vi.spyOn(pg.Client.prototype, "connect").mockImplementation(() => {
       throw new RangeError("Port should be >= 0 and < 65536.");
     });
 
-    expect(() => new TimedClient().connect(callback)).toThrow(RangeError);
-    expect(callback).not.toHaveBeenCalled();
-    await expect(new TimedClient().connect()).rejects.toThrow(RangeError);
+    await traced("db.warm_up", async () => {
+      expect(() => new TimedClient().connect(callback)).toThrow(RangeError);
+      expect(callback).not.toHaveBeenCalled();
+      await expect(new TimedClient().connect()).rejects.toThrow(RangeError);
+    });
+
+    // Both tries are counted, and neither is the task's error.
+    expect(events()[0]).toMatchObject({ outcome: "success", "db.connect_count": 2 });
+  });
+
+  it("ends its span with pg's answer also when the pool's callback throws, which reaches pg as before", async () => {
+    const { events } = setUpTelemetry();
+    let reachedPg: unknown;
+
+    vi.spyOn(pg.Client.prototype, "connect").mockImplementation(function (this: pg.Client, callback: Answer) {
+      setTimeout(() => {
+        try {
+          callback(null, this);
+        } catch (error) {
+          reachedPg = error;
+        }
+      }, 1);
+    } as never);
+
+    await traceRequest({ method: "POST", route: "/api/trpc/[trpc]" }, async () => {
+      new TimedClient().connect(() => {
+        throw new Error("The pool's callback failed.");
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      return new Response("ok", { status: 200 });
+    });
+
+    expect(reachedPg).toBeInstanceOf(Error);
+    expect(events()[0]).toMatchObject({ outcome: "success", "db.connect_count": 1 });
   });
 
   it("is the connection a pool opens", async () => {
