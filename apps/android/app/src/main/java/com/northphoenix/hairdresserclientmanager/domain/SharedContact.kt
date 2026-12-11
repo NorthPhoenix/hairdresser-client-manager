@@ -13,14 +13,15 @@ object SharedContact {
     const val MAX_LENGTH = 1 shl 20
 
     /**
-     * The byte-order mark some programs (on Windows above all) write at the start of a text file.
-     * Read as UTF-8 it stays in the text as an invisible character that no trimming removes.
+     * The byte-order mark some programs (on Windows above all) write at the start of a UTF-8 text
+     * file, also at the start of each card when several files are put together. Read as text it
+     * is an invisible character that no trimming removes, so no line would be "BEGIN:VCARD".
      */
-    private const val BYTE_ORDER_MARK = '\uFEFF'
+    private const val BYTE_ORDER_MARK = "\uFEFF"
 
     /** The details of what was shared, as Contact Import copies them into a new Client. */
     fun read(text: String): ImportedContact {
-        val shared = text.take(MAX_LENGTH).trimStart(BYTE_ORDER_MARK)
+        val shared = text.take(MAX_LENGTH).replace(BYTE_ORDER_MARK, "")
         val contact = if (VCard.isCard(shared)) VCard.first(shared) else SharedText.read(shared)
 
         return contact?.let(ContactImport::normalize) ?: ImportedContact()
@@ -237,8 +238,9 @@ object SharedText {
 
     // Digits with the spaces, dashes, dots and brackets a phone number is written with, on one line.
     // Not a part of a word, a time ("10:30") or a longer number. A colon after a word is a label
-    // ("Tel:+7 900 123-45-67"), so only a colon after a digit keeps a number from starting there.
-    private val PHONE = Regex("""(?<![\p{L}\d+])(?<!\d:)\+?[\d(][\d \t().\-‐-―]{5,}\d(?![\d:])""")
+    // ("Tel:+7 900 123-45-67"): only a digit and a colon ("10:") keep a number from starting right
+    // after them, unless it starts with a "+", which minutes never do ("Тел. 2:+7 900 123-45-67").
+    private val PHONE = Regex("""(?<![\p{L}\d+])(?:\+|(?<!\d:))[\d(][\d \t().\-‐-―]{5,}\d(?![\d:])""")
 
     // A name is letters, with the spaces, hyphens, apostrophes and dots between them that names have.
     private val NAME = Regex("""\p{L}[\p{L}\p{M}'’.\-]*(?:\s+\p{L}[\p{L}\p{M}'’.\-]*){0,3}""")

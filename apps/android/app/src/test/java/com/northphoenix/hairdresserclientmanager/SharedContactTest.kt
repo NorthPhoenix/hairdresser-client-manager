@@ -101,6 +101,11 @@ class SharedContactTest {
             ImportedContact(name = "Анна Петрова", phone = "+7 (900) 123-45-67"),
             SharedContact.read("\uFEFFАнна Петрова\n+7 (900) 123-45-67"),
         )
+        // Two such files put together: each card starts with the mark.
+        assertEquals(
+            ImportedContact(name = "Kim", phone = "+1-555-0100"),
+            SharedContact.read("Contacts\n\uFEFFBEGIN:VCARD\nFN:Kim\nTEL:+1-555-0100\nEND:VCARD\n\uFEFFBEGIN:VCARD\nFN:Lee\nEND:VCARD"),
+        )
     }
 
     @Test
@@ -113,6 +118,10 @@ class SharedContactTest {
             SharedContact.read("Анна Петрова\nТел:+7 900 123-45-67"),
         )
         assertEquals(ImportedContact(phone = "(512) 917-4528"), SharedContact.read("Mobile:(512) 917-4528"))
+        assertEquals(ImportedContact(phone = "8 900 123-45-67"), SharedContact.read("Тел:8 900 123-45-67"))
+        assertEquals(ImportedContact(phone = "+79001234567"), SharedContact.read("tel:+79001234567"))
+        assertEquals(ImportedContact(phone = "+7 900 123-45-67"), SharedContact.read("Тел. 2:+7 900 123-45-67"))
+        assertEquals(ImportedContact(phone = "89001234567"), SharedContact.read("10:30-11:30 Тел:89001234567"))
     }
 
     @Test
