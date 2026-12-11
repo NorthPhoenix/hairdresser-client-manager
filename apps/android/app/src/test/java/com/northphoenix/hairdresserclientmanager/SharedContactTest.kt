@@ -92,6 +92,39 @@ class SharedContactTest {
     }
 
     @Test
+    fun cardFileStartingWithAByteOrderMarkIsRead() {
+        // How a card saved by a Windows program reads in UTF-8: the mark is the first character.
+        val card = "\uFEFFBEGIN:VCARD\r\nVERSION:3.0\r\nN:Петрова;Анна;;;\r\nFN:Анна Петрова\r\nTEL;TYPE=CELL:+7 900 123-45-67\r\nEND:VCARD\r\n"
+
+        assertEquals(ImportedContact(name = "Анна Петрова", phone = "+7 900 123-45-67"), SharedContact.read(card))
+        assertEquals(
+            ImportedContact(name = "Анна Петрова", phone = "+7 (900) 123-45-67"),
+            SharedContact.read("\uFEFFАнна Петрова\n+7 (900) 123-45-67"),
+        )
+        // Two such files put together: each card starts with the mark.
+        assertEquals(
+            ImportedContact(name = "Kim", phone = "+1-555-0100"),
+            SharedContact.read("Contacts\n\uFEFFBEGIN:VCARD\nFN:Kim\nTEL:+1-555-0100\nEND:VCARD\n\uFEFFBEGIN:VCARD\nFN:Lee\nEND:VCARD"),
+        )
+    }
+
+    @Test
+    fun numberRightAfterALabelAndItsColon() {
+        assertEquals(ImportedContact(phone = "5129174528"), SharedContact.read("Tel:5129174528"))
+        assertEquals(ImportedContact(phone = "+15129174528"), SharedContact.read("Mobile:+15129174528"))
+        // The country code stays with the number: without it, "900 123-45-67" reads as a US number.
+        assertEquals(
+            ImportedContact(name = "Анна Петрова", phone = "+7 900 123-45-67"),
+            SharedContact.read("Анна Петрова\nТел:+7 900 123-45-67"),
+        )
+        assertEquals(ImportedContact(phone = "(512) 917-4528"), SharedContact.read("Mobile:(512) 917-4528"))
+        assertEquals(ImportedContact(phone = "8 900 123-45-67"), SharedContact.read("Тел:8 900 123-45-67"))
+        assertEquals(ImportedContact(phone = "+79001234567"), SharedContact.read("tel:+79001234567"))
+        assertEquals(ImportedContact(phone = "+7 900 123-45-67"), SharedContact.read("Тел. 2:+7 900 123-45-67"))
+        assertEquals(ImportedContact(phone = "89001234567"), SharedContact.read("10:30-11:30 Тел:89001234567"))
+    }
+
+    @Test
     fun contactSharedAsTextGivesNameNumberAndEmail() {
         assertEquals(
             ImportedContact(name = "Анна Петрова", phone = "+7 (900) 123-45-67", email = "anna@example.com"),
@@ -121,6 +154,9 @@ class SharedContactTest {
         val texts = listOf(
             "See you 27.10.2026 at 10:30",
             "2026-10-27 10:30",
+            "10:30 12.11.2026",
+            "Время:10:30 27.10.2026",
+            "Начало 10:30:15 12.11.2026",
             "Haircut 1 500 000",
             "https://www.facebook.com/profile.php?id=100012345678901",
             "https://m.me/anna.petrova",
