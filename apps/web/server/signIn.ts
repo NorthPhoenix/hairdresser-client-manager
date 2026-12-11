@@ -108,10 +108,10 @@ function issuerOf(state: SignInState): unknown {
 /**
  * Which sign-in session a signed-in request belongs to, from what Clerk read of its token (its
  * auth object): the session's id (`sid`), and how many minutes ago its first factor was verified
- * (`fva`, the password at sign-in). A session id not seen before, with an age near 0, is a new
- * sign-in; Clerk ends a session at its maximum lifetime, whatever the Stylist does, and she then
- * has to sign in again. Only a value of its kind is kept: an id of Clerk's form, and whole minutes
- * (Clerk says -1 for a factor never verified).
+ * (`fva`: the password or the emailed code at sign-in). A session id not seen before, with an age
+ * near 0, is a new sign-in; Clerk ends a session at its maximum lifetime, whatever the Stylist
+ * does, and she then has to sign in again. Only a value of its kind is kept: an id of Clerk's
+ * form, and whole minutes (Clerk says -1 for a factor never verified).
  */
 function sessionFields(auth: unknown) {
   const { sessionId, factorVerificationAge } = (auth ?? {}) as { sessionId?: unknown; factorVerificationAge?: unknown };
@@ -119,7 +119,7 @@ function sessionFields(auth: unknown) {
 
   return {
     "auth.session_id": typeof sessionId === "string" && /^sess_[A-Za-z0-9]{1,64}$/.test(sessionId) ? sessionId : undefined,
-    "auth.first_factor_age_min": Number.isSafeInteger(firstFactorAge) && (firstFactorAge as number) >= 0 ? (firstFactorAge as number) : undefined
+    "auth.first_factor_age_minutes": Number.isSafeInteger(firstFactorAge) && (firstFactorAge as number) >= 0 ? (firstFactorAge as number) : undefined
   };
 }
 
@@ -293,7 +293,8 @@ export async function signedInUserId(request: Request, client: () => SignInCheck
     const userId = auth?.userId ?? null;
 
     if (userId !== null) {
-      annotate(sessionFields(auth));
+      // Read inside the telemetry's own guard: nothing in it may turn a sign-in into a refusal.
+      annotate(() => sessionFields(auth));
     } else {
       // Clerk's code for why the request is not signed in (a missing, expired or refused token).
       // A session Clerk has not let in yet (one with a task to do first) is signed in to Clerk

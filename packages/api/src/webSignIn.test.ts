@@ -99,11 +99,11 @@ describe("the sign-in of an API request", () => {
 
     const [valid, ...others] = telemetry.events();
 
-    expect(valid).toMatchObject({ "auth.session_id": "sess_2qXk9TbYz0aBcDeF", "auth.first_factor_age_min": 0 });
+    expect(valid).toMatchObject({ "auth.session_id": "sess_2qXk9TbYz0aBcDeF", "auth.first_factor_age_minutes": 0 });
     expect(others).toHaveLength(ids.length - 1);
     for (const event of others) {
       expect(event).not.toHaveProperty("auth.session_id");
-      expect(event).toMatchObject({ "auth.first_factor_age_min": 0 });
+      expect(event).toMatchObject({ "auth.first_factor_age_minutes": 0 });
     }
   });
 
@@ -568,7 +568,7 @@ describe("the sign-in of an API request, read by Clerk's own client", () => {
     }
 
     for (const event of telemetry.events()) {
-      expect(event).toMatchObject({ "auth.session_id": "sess_madeup", "auth.first_factor_age_min": 10_085 });
+      expect(event).toMatchObject({ "auth.session_id": "sess_madeup", "auth.first_factor_age_minutes": 10_085 });
     }
     expect(telemetry.events().map((event) => event["auth.checked_with"])).toEqual(["clerk_api", "local"]);
   });
@@ -586,7 +586,7 @@ describe("the sign-in of an API request, read by Clerk's own client", () => {
 
     for (const event of telemetry.events()) {
       expect(event).toMatchObject({ "auth.session_id": "sess_madeup" });
-      expect(event).not.toHaveProperty("auth.first_factor_age_min");
+      expect(event).not.toHaveProperty("auth.first_factor_age_minutes");
     }
   });
 
@@ -606,7 +606,7 @@ describe("the sign-in of an API request, read by Clerk's own client", () => {
     expect(telemetry.events()).toHaveLength(cases.length);
     for (const event of telemetry.events()) {
       expect(event).not.toHaveProperty("auth.session_id");
-      expect(event).not.toHaveProperty("auth.first_factor_age_min");
+      expect(event).not.toHaveProperty("auth.first_factor_age_minutes");
     }
   });
 
