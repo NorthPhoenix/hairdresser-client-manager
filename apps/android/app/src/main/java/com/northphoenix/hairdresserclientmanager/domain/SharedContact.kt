@@ -12,9 +12,15 @@ object SharedContact {
     /** The texts that are read: a contact card is small, and only a photo in it makes it larger. */
     const val MAX_LENGTH = 1 shl 20
 
+    /**
+     * The byte-order mark some programs (on Windows above all) write at the start of a text file.
+     * Read as UTF-8 it stays in the text as an invisible character that no trimming removes.
+     */
+    private const val BYTE_ORDER_MARK = '\uFEFF'
+
     /** The details of what was shared, as Contact Import copies them into a new Client. */
     fun read(text: String): ImportedContact {
-        val shared = text.take(MAX_LENGTH)
+        val shared = text.take(MAX_LENGTH).trimStart(BYTE_ORDER_MARK)
         val contact = if (VCard.isCard(shared)) VCard.first(shared) else SharedText.read(shared)
 
         return contact?.let(ContactImport::normalize) ?: ImportedContact()
@@ -230,8 +236,9 @@ object SharedText {
     private val EMAIL = Regex("""[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}""")
 
     // Digits with the spaces, dashes, dots and brackets a phone number is written with, on one line.
-    // Not a part of a word, a time ("10:30") or a longer number.
-    private val PHONE = Regex("""(?<![\p{L}\d:+])\+?[\d(][\d \t().\-‐-―]{5,}\d(?![\d:])""")
+    // Not a part of a word, a time ("10:30") or a longer number. A colon after a word is a label
+    // ("Tel:+7 900 123-45-67"), so only a colon after a digit keeps a number from starting there.
+    private val PHONE = Regex("""(?<![\p{L}\d+])(?<!\d:)\+?[\d(][\d \t().\-‐-―]{5,}\d(?![\d:])""")
 
     // A name is letters, with the spaces, hyphens, apostrophes and dots between them that names have.
     private val NAME = Regex("""\p{L}[\p{L}\p{M}'’.\-]*(?:\s+\p{L}[\p{L}\p{M}'’.\-]*){0,3}""")
