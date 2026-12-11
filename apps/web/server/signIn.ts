@@ -106,6 +106,24 @@ function issuerOf(state: SignInState): unknown {
 }
 
 /**
+ * Which sign-in session a signed-in request belongs to, from what Clerk read of its token (its
+ * auth object): the session's id (`sid`), and how many minutes ago its first factor was verified
+ * (`fva`, the password at sign-in). A session id not seen before, with an age near 0, is a new
+ * sign-in; Clerk ends a session at its maximum lifetime, whatever the Stylist does, and she then
+ * has to sign in again. Only a value of its kind is kept: an id of Clerk's form, and whole minutes
+ * (Clerk says -1 for a factor never verified).
+ */
+function sessionFields(auth: unknown) {
+  const { sessionId, factorVerificationAge } = (auth ?? {}) as { sessionId?: unknown; factorVerificationAge?: unknown };
+  const firstFactorAge: unknown = Array.isArray(factorVerificationAge) ? factorVerificationAge[0] : undefined;
+
+  return {
+    "auth.session_id": typeof sessionId === "string" && /^sess_[A-Za-z0-9]{1,64}$/.test(sessionId) ? sessionId : undefined,
+    "auth.first_factor_age_min": Number.isSafeInteger(firstFactorAge) && (firstFactorAge as number) >= 0 ? (firstFactorAge as number) : undefined
+  };
+}
+
+/**
  * Why a token of key id [keyId] is not checked with the public key [key] for the instance of
  * [issuer], or null when it is.
  */
@@ -271,9 +289,12 @@ export async function signedInUserId(request: Request, client: () => SignInCheck
 
   try {
     const state = await checked(request, client);
-    const userId = state.toAuth()?.userId ?? null;
+    const auth = state.toAuth();
+    const userId = auth?.userId ?? null;
 
-    if (userId === null) {
+    if (userId !== null) {
+      annotate(sessionFields(auth));
+    } else {
       // Clerk's code for why the request is not signed in (a missing, expired or refused token).
       // A session Clerk has not let in yet (one with a task to do first) is signed in to Clerk
       // and has no code: it is named here.
