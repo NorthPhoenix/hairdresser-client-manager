@@ -174,6 +174,21 @@ data class ContactImportResult(
     }
 }
 
+/**
+ * How far an import of contacts has come: how many of the [total] contacts are [done], and how many
+ * of those became Clients ([added]). A contact the server refused, or did not reach, is done but not added.
+ */
+data class ContactImportProgress(val added: Int, val done: Int, val total: Int) {
+    /** The part of the contacts that are done, from 0 to 1. */
+    val fraction: Float
+        get() = if (total <= 0) 0f else done.coerceIn(0, total).toFloat() / total
+
+    companion object {
+        /** Where an import of [total] contacts stands once [added] of them have become Clients and [failed] have not. */
+        fun of(added: Int, failed: Int, total: Int) = ContactImportProgress(added = added, done = added + failed, total = total)
+    }
+}
+
 /** A Calendar day with what is loaded of it: [appointments] and [load] are always of [day]. The list is empty only when [load] is Loaded. */
 data class CalendarDay(val day: LocalDate, val appointments: List<Appointment> = emptyList(), val load: LoadState = LoadState.Loading)
 
@@ -1374,10 +1389,10 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
         }
     }
 
-    private val _contactImportProgress = MutableStateFlow<Pair<Int, Int>?>(null)
+    private val _contactImportProgress = MutableStateFlow<ContactImportProgress?>(null)
 
-    /** While contacts are being imported: how many are done, and how many there are. Null when no import is running. */
-    val contactImportProgress: StateFlow<Pair<Int, Int>?> = _contactImportProgress.asStateFlow()
+    /** While contacts are being imported: how many are done, and how many of them were added. Null when no import is running. */
+    val contactImportProgress: StateFlow<ContactImportProgress?> = _contactImportProgress.asStateFlow()
 
     // One key per contact as it is imported, kept until it was added: the contacts that failed are sent again with the
     // key they had, so a retry whose first try was saved but never answered makes no second Client (ADR 0015).
@@ -1408,7 +1423,7 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
             outcome = ContactImportResult::outcome,
         ) {
             // Here, not before: while the reload after an import runs, a second call does nothing, and would leave it set.
-            _contactImportProgress.value = 0 to contacts.size
+            _contactImportProgress.value = ContactImportProgress.of(added = 0, failed = 0, total = contacts.size)
             val added = mutableSetOf<Long>()
             // The Clients they became, in the order they were added.
             val addedClients = mutableListOf<String>()
@@ -1446,7 +1461,8 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
                         unsure = unsure || ContactImportResult.mayBeClient(failure)
                         unreachable = failure.isNetwork || failure.outcomeUnknown || failure.isUnauthorized
                     } finally {
-                        _contactImportProgress.value = (added.size + failed.size) to contacts.size
+                        // A contact that failed moves the bar on, but is not counted as added.
+                        _contactImportProgress.value = ContactImportProgress.of(added = added.size, failed = failed.size, total = contacts.size)
                     }
                 }
             } finally {
