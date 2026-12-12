@@ -2254,6 +2254,51 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
         }
 
     /**
+     * Replaces the Service [serviceId] with the Services of [picks]: adds them as [addMenuServices]
+     * does (under the sheet's own [requestKey], after the Client's other Services), and then
+     * deletes it (see [ServiceReplacement]). Waited
+     * for, as an add is: the Services come from the server. A failed add is reported as any failed
+     * change and leaves the sheet open for another try. When the delete fails after the add, the
+     * change is saved all the same: the sheet closes, the Appointment is read again, and the
+     * Stylist is told that [serviceName] may still be in it, to delete by hand.
+     */
+    fun replaceService(
+        appointmentId: String,
+        serviceId: String,
+        serviceName: String,
+        picks: List<Pair<String, List<String>>>,
+        requestKey: String,
+        onSuccess: () -> Unit,
+    ) {
+        val touched = {
+            readChanges.changed(appointmentId)
+            serviceMenuReads.changed()
+        }
+
+        actions.run(
+            key = "addService:$appointmentId",
+            change = {
+                marking(touched) {
+                    ServiceReplacement.replace(
+                        add = { api.addMenuServices(appointmentId, picks, requestKey) },
+                        // Saved from here on: no answer from before is shown again, also if the delete fails.
+                        onAdded = touched,
+                        delete = { api.deleteService(serviceId) },
+                    )
+                }
+            },
+            reload = { together({ reloadAppointmentAndLists(appointmentId) }, ::loadServiceMenu) },
+            onSaved = { result ->
+                when (result) {
+                    ServiceReplacement.Result.Replaced -> notify(R.string.appointment_service_replaced, isError = false)
+                    is ServiceReplacement.Result.Kept -> notify(R.string.appointment_service_replace_kept, isError = true, serviceName)
+                }
+                onSuccess()
+            },
+        )
+    }
+
+    /**
      * Saves an edit of a Service: its name, its price and its note, all three as the form has
      * them, and the variant it is switched to, if any (see [ServiceEdit]). Its Client, its Color
      * Formulas and its place among the Services stay. A switch changes which items the Stylist uses

@@ -79,6 +79,8 @@
     <string name="appointment_service_name_label">Услуга</string>
     <string name="appointment_service_note_label">Заметка к услуге</string>
     <string name="appointment_service_price_label">Цена</string>
+    <string name="appointment_service_replace_kept">Замена добавлена, а «%1$s» удалить не удалось. Если эта услуга ещё в записи, удалите вручную.</string>
+    <string name="appointment_service_replaced">Услуга заменена.</string>
     <string name="appointment_service_saved">Услуга добавлена.</string>
     <string name="appointment_service_total">Сумма услуг</string>
     <string name="appointment_service_updated">Услуга сохранена.</string>
@@ -269,6 +271,12 @@
     <string name="remove_client_confirm">Убрать</string>
     <string name="remove_client_confirm_body">%1$s больше не будет в этой записи.</string>
     <string name="remove_client_from_appointment">Убрать из записи</string>
+    <string name="replace_appointment_service">Заменить…</string>
+    <string name="replace_appointment_service_instead">Вместо: %1$s</string>
+    <string name="replace_appointment_service_loses">Будет удалено вместе с услугой: %1$s</string>
+    <string name="replace_appointment_service_loses_formulas">формулы окрашивания</string>
+    <string name="replace_appointment_service_loses_note">заметка</string>
+    <string name="replace_appointment_service_title">Заменить услугу</string>
     <string name="remove_primary_client_confirm_body">%1$s больше не будет в этой записи. Основным станет другой её клиент.</string>
     <string name="restore_primary_client">Вернуть основного клиента</string>
     <string name="retry">Повторить</string>
@@ -429,6 +437,12 @@
         <item quantity="few">Добавить %d услуги</item>
         <item quantity="many">Добавить %d услуг</item>
         <item quantity="other">Добавить %d услуги</item>
+    </plurals>
+    <plurals name="replace_services_count">
+        <item quantity="one">Заменить на %d услугу</item>
+        <item quantity="few">Заменить на %d услуги</item>
+        <item quantity="many">Заменить на %d услуг</item>
+        <item quantity="other">Заменить на %d услуги</item>
     </plurals>
     <plurals name="appointment_photos_not_saved">
         <item quantity="one">%d фото не сохранилось.</item>
