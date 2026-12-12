@@ -24,7 +24,9 @@ const waitAtMostMs = 2_000;
  * for (production, 2026-12-11: 3 connections in each such read, 90-500 ms of connecting between
  * them, the read taking 155-320 ms against 45 ms with its connections open). Opened side by side
  * with the first one, they are ready when the warm-up ends. Each stays open while it is used, until
- * the pool closes it after its idle time (`packages/db/src/index.ts`).
+ * the pool closes it after its idle time (`packages/db/src/index.ts`). A read that comes to use more
+ * at once shows in the server log as connections its first request on a new instance opened
+ * (`db.connect_count` above 0 with `db.warm_up_wait`).
  */
 const connections = 4;
 
