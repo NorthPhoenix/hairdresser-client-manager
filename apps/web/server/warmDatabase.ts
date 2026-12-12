@@ -7,8 +7,8 @@
 // for it. On Vercel the first request comes at once: the framework calls the route's handler as
 // soon as its module has loaded. Started here, as soon as the database client has loaded, that work
 // is under way or done by the time the first request needs the database. That request waits for
-// what is left of it and then takes the connection it opened, rather than opening one of its own
-// beside it; requests that come along meanwhile go ahead as they would without it. The time it takes
+// what is left of it and then takes the connections it opened, rather than opening its own beside
+// them; requests that come along meanwhile go ahead as they would without it. The time it takes
 // is the `db.warm_up` task in the server log (docs/observability.md).
 import { db } from "@hcm/db";
 import { recordError, traced } from "@hcm/telemetry";
@@ -16,13 +16,29 @@ import { recordError, traced } from "@hcm/telemetry";
 /** How long after the warm-up started a request still waits for it; after that it connects on its own, as it would without one. */
 const waitAtMostMs = 2_000;
 
+/**
+ * How many connections the warm-up opens: as many as one read uses at once. Prisma runs a read's
+ * relation queries side by side, each on a connection of its own, and the Appointment reads
+ * (`appointment.home`, `.list`, `.get`) and the Client list use up to 4. With one connection open,
+ * the first of them on a new instance opened the other 3 itself, after the warm-up it had waited
+ * for (production, 2026-12-11: 3 connections in each such read, 90-500 ms of connecting between
+ * them, the read taking 155-320 ms against 45 ms with its connections open). Opened side by side
+ * with the first one, they are ready when the warm-up ends. Each stays open while it is used, until
+ * the pool closes it after its idle time (`packages/db/src/index.ts`).
+ */
+const connections = 4;
+
 function warmUp(): Promise<void> {
   return traced("db.warm_up", async () => {
-    try {
-      await db.$queryRaw`SELECT 1`;
-    } catch (error) {
-      // Handled: it stops nothing, as each request's own query connects again.
-      recordError(error, { handled: true, reason: "database_warm_up_failed" });
+    // At the same moment, so that each query takes a connection of its own: the pool opens one for
+    // every query that finds none free. One after another, they would all use the first.
+    const answers = await Promise.allSettled(Array.from({ length: connections }, () => db.$queryRaw`SELECT 1`));
+    const failed = answers.find((answer) => answer.status === "rejected");
+
+    if (failed) {
+      // Handled: it stops nothing, as each request's own query connects again. Recorded once: the
+      // others failed the same way, or opened their connections all the same.
+      recordError(failed.reason, { handled: true, reason: "database_warm_up_failed" });
     }
   });
 }
@@ -45,7 +61,7 @@ const warmedUp: Promise<void> = (
  * For a request, before it uses the database: the first one to ask while the warm-up is under way
  * waits for it, in a span of its own (`db.warm_up_wait`), whose time counts towards the request's
  * `slowest_span`. Nothing for every other request, nor once the warm-up has ended or
- * [waitAtMostMs] have passed: a request waiting behind another would only open its own connection
+ * [waitAtMostMs] have passed: a request waiting behind another would only open its own connections
  * later than it could have.
  */
 export function untilDatabaseWarmedUp(): Promise<void> | undefined {
