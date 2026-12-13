@@ -67,17 +67,6 @@ class EarlyOutcomeTest {
     }
 
     @Test
-    fun `a question already open is over once the status is set elsewhere or the start time comes`() {
-        // Asked while the visit is ahead.
-        assertTrue(EarlyOutcome.asks(nextVisit, AppointmentStatus.COMPLETED, closingTheVisit))
-        // Completed on another device meanwhile.
-        assertFalse(EarlyOutcome.asks(appointment("2027-02-09T17:00:00Z", AppointmentStatus.COMPLETED), AppointmentStatus.COMPLETED, closingTheVisit))
-        // Moved to a time already past, or still open when the start time comes.
-        assertFalse(EarlyOutcome.asks(appointment("2027-01-05T16:00:00Z"), AppointmentStatus.COMPLETED, closingTheVisit))
-        assertFalse(EarlyOutcome.asks(nextVisit, AppointmentStatus.COMPLETED, Instant.parse("2027-02-09T17:00:00Z")))
-    }
-
-    @Test
     fun `one already given an outcome ahead asks again for the other outcome`() {
         val completedAhead = appointment("2027-02-09T17:00:00Z", AppointmentStatus.COMPLETED)
 

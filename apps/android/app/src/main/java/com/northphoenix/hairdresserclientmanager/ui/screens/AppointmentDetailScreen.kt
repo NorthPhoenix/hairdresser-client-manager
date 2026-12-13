@@ -975,9 +975,10 @@ private fun AppointmentDetail(
     }
 
     earlyOutcome?.let { status ->
-        if (!EarlyOutcome.asks(appointment, status, now)) {
-            // Given that status elsewhere by now, or its start has come (moved, or the time passed while asking):
-            // nothing is left to ask, and a tap on the chip sets the status at once.
+        if (appointment.status == status) {
+            // Given that status elsewhere by now (another device, a reload): nothing is left to ask. A start
+            // time that comes while it asks leaves it open: closing under a finger on its button would drop
+            // the tap onto the screen below, and setting the status then is right anyway.
             earlyOutcome = null
         } else {
             ConfirmDialog(
