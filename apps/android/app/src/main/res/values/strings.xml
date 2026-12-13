@@ -135,6 +135,9 @@
     <string name="copy_profile_share_link">Copy link</string>
     <string name="copy_services_done">Services copied: %1$d.</string>
     <string name="copy_services_empty">No completed Appointments with Services for this Appointment\'s Clients.</string>
+    <string name="copy_services_into_completed_body">Start time: %1$s. Copy Services into this Appointment?</string>
+    <string name="copy_services_into_completed_confirm">Copy</string>
+    <string name="copy_services_into_completed_title">This Appointment is completed</string>
     <string name="copy_services_latest">Latest completed Appointment</string>
     <string name="copy_services_running">Copying Services…</string>
     <string name="copy_services_source_empty">Nothing was copied: that Appointment has no Services for this Appointment\'s Clients.</string>

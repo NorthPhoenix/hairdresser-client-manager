@@ -134,6 +134,9 @@
     <string name="copy_profile_share_link">Копировать ссылку</string>
     <string name="copy_services_done">Скопировано услуг: %1$d.</string>
     <string name="copy_services_empty">У клиентов этой записи нет завершённых записей с услугами.</string>
+    <string name="copy_services_into_completed_body">Начало: %1$s. Скопировать услуги в эту запись?</string>
+    <string name="copy_services_into_completed_confirm">Скопировать</string>
+    <string name="copy_services_into_completed_title">Запись уже завершена</string>
     <string name="copy_services_latest">Последняя завершённая запись</string>
     <string name="copy_services_running">Копируем услуги…</string>
     <string name="copy_services_source_empty">Ничего не скопировано: в той записи нет услуг для клиентов этой записи.</string>

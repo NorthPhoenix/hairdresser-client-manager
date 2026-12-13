@@ -831,6 +831,13 @@ private fun AppointmentDetail(
             // Asked for when the sheet opens: a list that cannot be loaded says so as a notice too.
             LaunchedEffect(appointment.id, clientIds) { viewModel.loadCopySources(appointment.id, clientIds) }
 
+            // Opened again meanwhile, the sheet shows this copy on its way: it closes with it, as the sheet the copy was made in.
+            val copy = { sourceId: String? -> viewModel.copyServices(appointment.id, sourceId, requestKey, onSuccess = sheets.closerAfterSave(sameAgainToo = true)) }
+            // A copy into a Completed Appointment waits while the sheet asks about it (see AppointmentCopying.asksBeforeCopy),
+            // with the source it was tapped on: none for the latest.
+            var askingCopy by rememberSaveable { mutableStateOf(false) }
+            var askingCopySourceId by rememberSaveable { mutableStateOf<String?>(null) }
+
             CopyServicesSheet(
                 sources = sources.data.orEmpty(),
                 load = sources.state,
@@ -839,9 +846,33 @@ private fun AppointmentDetail(
                 busy = busy,
                 format = format,
                 onDismiss = { sheet = null },
-                // Opened again meanwhile, the sheet shows this copy on its way: it closes with it, as the sheet the copy was made in.
-                onCopy = { sourceId -> viewModel.copyServices(appointment.id, sourceId, requestKey, onSuccess = sheets.closerAfterSave(sameAgainToo = true)) },
+                onCopy = { sourceId ->
+                    if (AppointmentCopying.asksBeforeCopy(appointment)) {
+                        askingCopySourceId = sourceId
+                        askingCopy = true
+                    } else {
+                        copy(sourceId)
+                    }
+                },
             )
+
+            if (askingCopy && !AppointmentCopying.asksBeforeCopy(appointment)) {
+                // No longer Completed by now (a status save that failed, a reload): nothing is left to ask about, also
+                // when it is Completed again later. A source tapped after that copies at once, as into any Appointment not Completed.
+                askingCopy = false
+            } else if (askingCopy) {
+                ConfirmDialog(
+                    title = stringResource(R.string.copy_services_into_completed_title),
+                    // With its date also today: the next visit booked from this one is often at the same time of day.
+                    body = stringResource(R.string.copy_services_into_completed_body, format.dateAndTime(appointment.startsAt)),
+                    confirmText = stringResource(R.string.copy_services_into_completed_confirm),
+                    onConfirm = {
+                        askingCopy = false
+                        copy(askingCopySourceId)
+                    },
+                    onDismiss = { askingCopy = false },
+                )
+            }
         }
         DetailSheet.Edit -> EditAppointmentSheet(
             appointment = appointment,
