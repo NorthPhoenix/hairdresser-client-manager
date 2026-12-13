@@ -36,6 +36,9 @@
     <string name="appointment_day_booked">Already on this day</string>
     <string name="appointment_day_free">No Appointments on this day</string>
     <string name="appointment_day_free_of_others">No other Appointments on this day</string>
+    <string name="appointment_early_outcome_title">This Appointment hasn\'t started yet</string>
+    <string name="appointment_early_outcome_body">Start time: %1$s. Set the status to “%2$s”?</string>
+    <string name="appointment_early_outcome_confirm">Set</string>
     <string name="appointment_end_before_start">End time must be after start time.</string>
     <string name="appointment_end_label">End time</string>
     <string name="appointment_end_time_skipped">The clocks go forward on that day, so this end time does not exist. Choose another end time.</string>

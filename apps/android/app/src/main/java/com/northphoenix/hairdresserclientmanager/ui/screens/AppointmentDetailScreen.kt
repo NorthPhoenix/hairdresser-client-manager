@@ -116,6 +116,7 @@ import com.northphoenix.hairdresserclientmanager.domain.AppointmentTotals
 import com.northphoenix.hairdresserclientmanager.domain.ClientReminder
 import com.northphoenix.hairdresserclientmanager.domain.ClientVisits
 import com.northphoenix.hairdresserclientmanager.domain.ColorFormulaOffer
+import com.northphoenix.hairdresserclientmanager.domain.EarlyOutcome
 import com.northphoenix.hairdresserclientmanager.domain.MenuPicker
 import com.northphoenix.hairdresserclientmanager.domain.Money
 import com.northphoenix.hairdresserclientmanager.domain.NightStart
@@ -352,6 +353,8 @@ private fun AppointmentDetail(
     var deletingServiceId by rememberSaveable { mutableStateOf<String?>(null) }
     // The Client whose removal from the Appointment is being asked about, by id as well.
     var removingClientId by rememberSaveable { mutableStateOf<String?>(null) }
+    // An outcome tapped before the Appointment's start time, while the screen asks about it (see EarlyOutcome).
+    var earlyOutcome by rememberSaveable { mutableStateOf<AppointmentStatus?>(null) }
     // Null for all but an Appointment that changes at the same moment once left without its primary Client among its Clients.
     val clientsFault = AppointmentClients.fault(appointment)
 
@@ -519,7 +522,13 @@ private fun AppointmentDetail(
                             ChoiceChip(
                                 stringResource(status.label),
                                 selected = appointment.status == status,
-                                onClick = { viewModel.setAppointmentStatus(appointment.id, status) },
+                                onClick = {
+                                    if (EarlyOutcome.asks(appointment, status, Instant.now())) {
+                                        earlyOutcome = status
+                                    } else {
+                                        viewModel.setAppointmentStatus(appointment.id, status)
+                                    }
+                                },
                             )
                         }
                     }
@@ -963,6 +972,25 @@ private fun AppointmentDetail(
             }
         }
         null -> Unit
+    }
+
+    earlyOutcome?.let { status ->
+        if (!EarlyOutcome.asks(appointment, status, now)) {
+            // Given that status elsewhere by now, or its start has come (moved, or the time passed while asking):
+            // nothing is left to ask, and a tap on the chip sets the status at once.
+            earlyOutcome = null
+        } else {
+            ConfirmDialog(
+                title = stringResource(R.string.appointment_early_outcome_title),
+                body = stringResource(R.string.appointment_early_outcome_body, format.stamp(Instant.parse(appointment.startsAt), now), stringResource(status.label)),
+                confirmText = stringResource(R.string.appointment_early_outcome_confirm),
+                onConfirm = {
+                    earlyOutcome = null
+                    viewModel.setAppointmentStatus(appointment.id, status)
+                },
+                onDismiss = { earlyOutcome = null },
+            )
+        }
     }
 
     if (confirmDelete) {
