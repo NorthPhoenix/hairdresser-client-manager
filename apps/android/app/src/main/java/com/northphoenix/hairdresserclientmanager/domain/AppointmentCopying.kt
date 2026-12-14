@@ -2,6 +2,7 @@ package com.northphoenix.hairdresserclientmanager.domain
 
 import com.northphoenix.hairdresserclientmanager.data.Appointment
 import com.northphoenix.hairdresserclientmanager.data.AppointmentService
+import com.northphoenix.hairdresserclientmanager.data.AppointmentStatus
 
 /**
  * Appointment Copying copies the Services of the Clients attached to both Appointments, with
@@ -25,4 +26,17 @@ object AppointmentCopying {
      */
     fun clientNames(source: Appointment): List<String> =
         source.participants.filter { it.clientId in source.copyableClientIds }.map { it.name }.ifEmpty { listOf(AppointmentClients.leadName(source)) }
+
+    /**
+     * Whether a copy into [target] asks first, saying when [target] starts. The Services of a
+     * Completed Appointment are the record of a visit that is over, and what it earned counts in
+     * the Earnings Summary, so a copy into one is checked before it is made: one made on the wrong
+     * Appointment's screen, such as the visit the next one was booked from (the same Client and
+     * place), is caught. Into an Appointment of any other status, a copy is made at once.
+     */
+    fun asksBeforeCopy(target: Appointment): Boolean =
+        when (target.status) {
+            AppointmentStatus.COMPLETED -> true
+            AppointmentStatus.SCHEDULED, AppointmentStatus.CANCELED, AppointmentStatus.NO_SHOW -> false
+        }
 }

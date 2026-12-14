@@ -22,6 +22,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -105,6 +106,25 @@ class AppointmentCopyingTest {
     @Test
     fun `a source that names no Clients goes by the name of its Appointment`() {
         assertEquals(listOf("Anna Avery"), AppointmentCopying.clientNames(source("plain", clients = listOf("anna" to "Anna Avery"))))
+    }
+
+    // --- a copy into a Completed Appointment ---
+
+    @Test
+    fun `a copy into a Completed Appointment asks first, into any other status it does not`() {
+        // The visit of the afternoon, completed, and the next one booked from it: the same Client, place and Services.
+        val visit = source("visit", clients = listOf("anna" to "Anna Avery"), services = listOf(service("Cut", "anna")))
+        val nextVisit = visit.copy(id = "next", status = AppointmentStatus.SCHEDULED, startsAt = "2027-01-16T21:00:00.000Z")
+
+        assertTrue(AppointmentCopying.asksBeforeCopy(visit))
+        assertFalse(AppointmentCopying.asksBeforeCopy(nextVisit))
+        // Without Services yet too: a visit written in afterwards and completed first still records what it earned.
+        assertTrue(AppointmentCopying.asksBeforeCopy(visit.copy(services = emptyList())))
+        // Canceled and no-show visits earn nothing, so a copy changes no record of money: it is made at once, as before.
+        assertFalse(AppointmentCopying.asksBeforeCopy(visit.copy(status = AppointmentStatus.CANCELED)))
+        assertFalse(AppointmentCopying.asksBeforeCopy(visit.copy(status = AppointmentStatus.NO_SHOW)))
+        // Only Completed asks (a status added later does not compile until it is decided there).
+        assertEquals(listOf(AppointmentStatus.COMPLETED), AppointmentStatus.entries.filter { AppointmentCopying.asksBeforeCopy(visit.copy(status = it)) })
     }
 
     // --- whose list the sheet shows ---
