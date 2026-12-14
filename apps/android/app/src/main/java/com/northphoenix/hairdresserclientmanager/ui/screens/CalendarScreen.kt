@@ -103,6 +103,7 @@ import com.northphoenix.hairdresserclientmanager.state.LoadState
 import com.northphoenix.hairdresserclientmanager.ui.LocalTimeFormat
 import com.northphoenix.hairdresserclientmanager.ui.components.AppointmentCard
 import com.northphoenix.hairdresserclientmanager.ui.components.CircleIconButton
+import com.northphoenix.hairdresserclientmanager.ui.components.DaySegment
 import com.northphoenix.hairdresserclientmanager.ui.components.EmptyState
 import com.northphoenix.hairdresserclientmanager.ui.components.Kicker
 import com.northphoenix.hairdresserclientmanager.ui.components.LoadFailed
@@ -722,7 +723,7 @@ internal fun dayPageList(day: LocalDate, shown: CalendarDay, current: List<Appoi
  */
 internal fun dayAreaHeight(screen: Int, titleHeight: Int, calendarHeight: Int): Int = (screen - titleHeight - calendarHeight).coerceAtLeast(0)
 
-/** A day's title and its Appointments, with what each overlaps ([DayOverlaps]). Without [onRetry], a day that could not be loaded shows that it is loading: its own read says so once it is selected. */
+/** A day's title and its Appointments, those that overlap joined ([DayOverlaps]). Without [onRetry], a day that could not be loaded shows that it is loading: its own read says so once it is selected. */
 @Composable
 private fun DayList(day: LocalDate, today: LocalDate, appointments: List<Appointment>, load: LoadState, onRetry: (() -> Unit)?, onOpenAppointment: (String) -> Unit) {
     val format = LocalTimeFormat.current
@@ -738,13 +739,15 @@ private fun DayList(day: LocalDate, today: LocalDate, appointments: List<Appoint
         }
         else -> LoadingRow()
     }
-    // A card that overlaps another of the day names it, until that is over.
+    // The cards of Appointments that overlap are joined into one block, until the time they share is over.
     val now by rememberNow()
-    val overlaps = remember(appointments, now) { DayOverlaps.of(appointments, now) }
+    val segments = remember(appointments, now) { DayOverlaps.segments(appointments, now) }
 
-    appointments.forEach { appointment ->
-        key(appointment.id) {
-            AppointmentCard(appointment, onClick = { onOpenAppointment(appointment.id) }, overlapping = overlaps[appointment.id].orEmpty())
+    segments.forEach { segment ->
+        key(segment.key) {
+            DaySegment(segment) { appointment, modifier, framed ->
+                AppointmentCard(appointment, onClick = { onOpenAppointment(appointment.id) }, framed = framed, modifier = modifier)
+            }
         }
     }
 }

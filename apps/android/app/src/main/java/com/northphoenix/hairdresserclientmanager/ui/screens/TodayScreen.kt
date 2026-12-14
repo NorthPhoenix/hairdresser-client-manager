@@ -60,6 +60,7 @@ import com.northphoenix.hairdresserclientmanager.ui.LocalTimeFormat
 import com.northphoenix.hairdresserclientmanager.ui.composeClientReminder
 import com.northphoenix.hairdresserclientmanager.ui.components.AppointmentCard
 import com.northphoenix.hairdresserclientmanager.ui.components.CardQuestion
+import com.northphoenix.hairdresserclientmanager.ui.components.DaySegment
 import com.northphoenix.hairdresserclientmanager.ui.components.EmptyState
 import com.northphoenix.hairdresserclientmanager.ui.components.LoadFailed
 import com.northphoenix.hairdresserclientmanager.ui.components.ScreenPadding
@@ -75,9 +76,9 @@ import java.time.Instant
  * The card of a Scheduled Appointment whose start time has come offers its outcomes, and a day
  * with several unresolved Appointments can complete them all at once. Under them, tomorrow's
  * Scheduled Appointments, each with a one-tap Client Reminder; one that starts at night asks about
- * its time first, as the reminder would send it (see [NightStart]). A card of today or tomorrow that
- * overlaps another of its day names it until that is over ([DayOverlaps]). Above all of it, when there is one,
- * a card about the app itself: what the last update changed, or a newer version.
+ * its time first, as the reminder would send it (see [NightStart]). The cards of today or of tomorrow
+ * that overlap are joined into one block until the time they share is over ([DayOverlaps]). Above all
+ * of it, when there is one, a card about the app itself: what the last update changed, or a newer version.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,9 +97,10 @@ fun TodayScreen(viewModel: AppViewModel, onOpenAppointment: (String) -> Unit, on
     // Tomorrow's Scheduled Appointments, in the Stylist's timezone. A day that has not loaded, or failed, has no section.
     val tomorrowRead by viewModel.tomorrow.collectAsStateWithLifecycle()
     val tomorrows = remember(tomorrowRead.data) { HomeTomorrow.scheduled(tomorrowRead.data.orEmpty()) }
-    // What each card of today and of tomorrow overlaps on its day, until that is over: every booking made, here or elsewhere, not only the last answer.
-    val todayOverlaps = remember(todays, now) { DayOverlaps.of(todays, now) }
-    val tomorrowOverlaps = remember(tomorrows, now) { DayOverlaps.of(tomorrows, now) }
+    // Today's and tomorrow's cards, those that overlap joined into one block until the time they share is over:
+    // every booking made, here or elsewhere, not only the last answer.
+    val todaySegments = remember(todays, now) { DayOverlaps.segments(todays, now) }
+    val tomorrowSegments = remember(tomorrows, now) { DayOverlaps.segments(tomorrows, now) }
     val context = LocalContext.current
     // The Appointments reminded, kept on this device: a card says when, and 'Remind all' starts without them checked.
     val reminded by viewModel.reminders.log.collectAsStateWithLifecycle()
@@ -176,18 +178,20 @@ fun TodayScreen(viewModel: AppViewModel, onOpenAppointment: (String) -> Unit, on
 
             if (todays.isNotEmpty()) {
                 item(key = "today-section") { ListSectionLabel(stringResource(R.string.home_today_section), todays.size) }
-                items(todays, key = { "today-${it.id}" }) { appointment ->
-                    AppointmentCard(
-                        appointment,
-                        onClick = { onOpenAppointment(appointment.id) },
-                        onOutcome = if (HomeOutcomes.needsOutcome(appointment, now)) {
-                            { viewModel.setOutcomeFromHome(appointment, it) }
-                        } else {
-                            null
-                        },
-                        overlapping = todayOverlaps[appointment.id].orEmpty(),
-                        modifier = Modifier.animateItem(),
-                    )
+                items(todaySegments, key = { "today-${it.key}" }) { segment ->
+                    DaySegment(segment, Modifier.animateItem()) { appointment, modifier, framed ->
+                        AppointmentCard(
+                            appointment,
+                            onClick = { onOpenAppointment(appointment.id) },
+                            onOutcome = if (HomeOutcomes.needsOutcome(appointment, now)) {
+                                { viewModel.setOutcomeFromHome(appointment, it) }
+                            } else {
+                                null
+                            },
+                            framed = framed,
+                            modifier = modifier,
+                        )
+                    }
                 }
             }
 
@@ -195,27 +199,29 @@ fun TodayScreen(viewModel: AppViewModel, onOpenAppointment: (String) -> Unit, on
                 item(key = "tomorrow-section") {
                     TomorrowHeader(tomorrows.size, onRemindAll = if (remindable.isNotEmpty()) ({ remindingAll = true }) else null)
                 }
-                items(tomorrows, key = { "tomorrow-${it.id}" }) { appointment ->
-                    AppointmentCard(
-                        appointment,
-                        onClick = { onOpenAppointment(appointment.id) },
-                        // The reminder is the same one as the Appointment screen's, to the primary Client.
-                        onRemind = if (ClientReminder.canRemindInOneTap(appointment, now)) {
-                            { composeClientReminder(context, viewModel, appointment, format.zone) }
-                        } else {
-                            null
-                        },
-                        reminded = ReminderLog.remindedAt(reminded, appointment)?.let { stringResource(R.string.reminded_at, format.stamp(it, now)) },
-                        question = nightStartQuestion(
+                items(tomorrowSegments, key = { "tomorrow-${it.key}" }) { segment ->
+                    DaySegment(segment, Modifier.animateItem()) { appointment, modifier, framed ->
+                        AppointmentCard(
                             appointment,
-                            keptNightStarts,
-                            enabled = !busy,
-                            onKeep = { nightStarts.keep(appointment.id, Instant.parse(appointment.startsAt)) },
-                            onDayTime = { moveNightStartToDayTime(viewModel, appointment, format) },
-                        ),
-                        overlapping = tomorrowOverlaps[appointment.id].orEmpty(),
-                        modifier = Modifier.animateItem(),
-                    )
+                            onClick = { onOpenAppointment(appointment.id) },
+                            // The reminder is the same one as the Appointment screen's, to the primary Client.
+                            onRemind = if (ClientReminder.canRemindInOneTap(appointment, now)) {
+                                { composeClientReminder(context, viewModel, appointment, format.zone) }
+                            } else {
+                                null
+                            },
+                            reminded = ReminderLog.remindedAt(reminded, appointment)?.let { stringResource(R.string.reminded_at, format.stamp(it, now)) },
+                            question = nightStartQuestion(
+                                appointment,
+                                keptNightStarts,
+                                enabled = !busy,
+                                onKeep = { nightStarts.keep(appointment.id, Instant.parse(appointment.startsAt)) },
+                                onDayTime = { moveNightStartToDayTime(viewModel, appointment, format) },
+                            ),
+                            framed = framed,
+                            modifier = modifier,
+                        )
+                    }
                 }
             }
         }

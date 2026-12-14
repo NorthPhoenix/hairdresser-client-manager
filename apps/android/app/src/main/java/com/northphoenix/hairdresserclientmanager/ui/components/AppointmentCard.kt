@@ -84,8 +84,8 @@ fun cardAddress(appointment: Appointment): String =
  * outcome; a tap anywhere else still opens the Appointment. With [onRemind] it ends in a
  * 'Remind' button instead (a card is not given both: one is for an Appointment that has started,
  * the other for one that has not), with the time of the last reminder beside it when there was one.
- * With [overlapping], the other Scheduled Appointments of its day at its time (see `DayOverlaps`),
- * a warning across the card names them, above either.
+ * Without [framed] it has no frame of its own: it is one of the cards of a block of Appointments
+ * that overlap ([OverlappingCards]), which frames them all.
  */
 @Composable
 fun AppointmentCard(
@@ -99,14 +99,14 @@ fun AppointmentCard(
     reminded: String? = null,
     /** With [onRemind]: what to check before the reminder goes, as it would send it to the Client (a start at night), over the button. */
     question: CardQuestion? = null,
-    overlapping: List<Appointment> = emptyList(),
+    framed: Boolean = true,
 ) {
     val format = LocalTimeFormat.current
     // Named by a Client who is in it, also when its primary Client is not (AppointmentClients.Fault).
     val name = AppointmentClients.leadName(appointment)
     val others = AppointmentClients.othersCount(appointment)
 
-    HcmCard(modifier.fillMaxWidth(), onClick = onClick, contentPadding = PaddingValues(0.dp)) {
+    HcmCard(modifier.fillMaxWidth(), onClick = onClick, contentPadding = PaddingValues(0.dp), framed = framed) {
         Row(Modifier.height(IntrinsicSize.Min).padding(vertical = 16.dp)) {
             Column(
                 Modifier.widthIn(min = 84.dp).padding(start = 18.dp, end = 14.dp),
@@ -166,41 +166,10 @@ fun AppointmentCard(
                 }
             }
         }
-        if (overlapping.isNotEmpty()) {
-            OverlapStrip(overlapping, Modifier.padding(start = 18.dp, end = 18.dp, bottom = 16.dp))
-        }
         if (onOutcome != null) {
             OutcomeChips(name, onOutcome, Modifier.padding(start = 18.dp, end = 18.dp, bottom = 16.dp))
         } else if (onRemind != null) {
             RemindButton(name, onRemind, reminded, question, Modifier.padding(start = 18.dp, end = 18.dp, bottom = 16.dp))
-        }
-    }
-}
-
-/**
- * "Time overlap", as the Appointment screen's warning is titled, in the colours of a warning across
- * the card, and under it each of [overlapping] by its start and the Client its card is named by
- * ("10:00 · Emily Carter"), on a line of its own: the day's list has them both.
- */
-@Composable
-private fun OverlapStrip(overlapping: List<Appointment>, modifier: Modifier = Modifier) {
-    val format = LocalTimeFormat.current
-
-    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = HcmColors.WarningSoft) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Rounded.WarningAmber, contentDescription = null, modifier = Modifier.padding(top = 1.dp).size(18.dp), tint = HcmColors.Warning)
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(stringResource(R.string.appointment_overlap_title), style = MaterialTheme.typography.bodyMedium, color = HcmColors.Warning)
-                overlapping.forEach { other ->
-                    Text(
-                        format.time(other.startsAt) + " · " + AppointmentClients.leadName(other),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = HcmColors.Ink,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
         }
     }
 }

@@ -94,4 +94,75 @@ class DayOverlapsTest {
         assertEquals(emptyMap<String, List<String>>(), ids(DayOverlaps.of(list, Instant.parse("2026-12-15T18:00:00Z"))))
         assertEquals(emptyMap<String, List<String>>(), ids(DayOverlaps.of(list, Instant.parse("2026-12-16T12:00:00Z"))))
     }
+
+    private fun shape(segments: List<DayOverlaps.Segment>): List<Any> = segments.map { segment ->
+        when (segment) {
+            is DayOverlaps.Segment.One -> segment.appointment.id
+            is DayOverlaps.Segment.Overlapping -> Triple(segment.appointments.map { it.id }, segment.from.toString(), segment.until.toString())
+        }
+    }
+
+    @Test
+    fun `the cards of two that overlap are one block, with the time they share`() {
+        val segments = DayOverlaps.segments(
+            listOf(
+                appointment("done", "2026-12-15T15:30:00Z", "2026-12-15T16:30:00Z", AppointmentStatus.COMPLETED),
+                appointment("long", "2026-12-15T19:00:00Z", "2026-12-15T21:30:00Z"),
+                appointment("short", "2026-12-15T20:00:00Z", "2026-12-15T21:00:00Z"),
+                appointment("evening", "2026-12-15T23:00:00Z"),
+            ),
+            morning,
+        )
+
+        assertEquals(listOf("done", Triple(listOf("long", "short"), "2026-12-15T20:00:00Z", "2026-12-15T21:00:00Z"), "evening"), shape(segments))
+        assertEquals(listOf("done", "overlap-long", "evening"), segments.map { it.key })
+    }
+
+    @Test
+    fun `a block runs from the first that overlaps to the last, with a canceled one between them, and the time any two share`() {
+        val segments = DayOverlaps.segments(
+            listOf(
+                appointment("x", "2026-12-15T16:00:00Z", "2026-12-15T18:00:00Z"),
+                appointment("canceled", "2026-12-15T16:30:00Z", status = AppointmentStatus.CANCELED),
+                // 11:30 without an end: until 12:00, inside x.
+                appointment("z", "2026-12-15T17:30:00Z"),
+                appointment("w", "2026-12-15T17:45:00Z", "2026-12-15T19:00:00Z"),
+            ),
+            morning,
+        )
+
+        assertEquals(listOf(Triple(listOf("x", "canceled", "z", "w"), "2026-12-15T17:30:00Z", "2026-12-15T18:00:00Z")), shape(segments))
+    }
+
+    @Test
+    fun `two overlaps apart from each other are two blocks`() {
+        val segments = DayOverlaps.segments(
+            listOf(
+                appointment("a", "2026-12-15T16:00:00Z", "2026-12-15T17:00:00Z"),
+                appointment("b", "2026-12-15T16:30:00Z", "2026-12-15T17:30:00Z"),
+                appointment("c", "2026-12-15T18:00:00Z", "2026-12-15T19:00:00Z"),
+                appointment("d", "2026-12-15T18:30:00Z"),
+            ),
+            morning,
+        )
+
+        assertEquals(
+            listOf(
+                Triple(listOf("a", "b"), "2026-12-15T16:30:00Z", "2026-12-15T17:00:00Z"),
+                Triple(listOf("c", "d"), "2026-12-15T18:30:00Z", "2026-12-15T19:00:00Z"),
+            ),
+            shape(segments),
+        )
+    }
+
+    @Test
+    fun `once the time they share is over, the cards stand alone again`() {
+        val list = listOf(
+            appointment("a", "2026-12-15T16:00:00Z", "2026-12-15T17:00:00Z"),
+            appointment("b", "2026-12-15T16:30:00Z", "2026-12-15T17:30:00Z"),
+        )
+
+        assertEquals(1, DayOverlaps.segments(list, Instant.parse("2026-12-15T16:59:00Z")).size)
+        assertEquals(listOf<Any>("a", "b"), shape(DayOverlaps.segments(list, Instant.parse("2026-12-15T17:00:00Z"))))
+    }
 }

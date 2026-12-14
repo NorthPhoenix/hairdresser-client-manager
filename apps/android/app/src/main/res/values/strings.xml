@@ -62,6 +62,7 @@
     <string name="appointment_note_title">Note</string>
     <string name="appointment_overlap_dismiss">Got it</string>
     <string name="appointment_overlap_intro">Also scheduled at this time:</string>
+    <string name="appointment_overlap_seam">Overlapping · %1$s</string>
     <string name="appointment_overlap_title">Time overlap</string>
     <string name="appointment_photo_after">After</string>
     <string name="appointment_photo_before">Before</string>

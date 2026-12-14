@@ -61,6 +61,7 @@
     <string name="appointment_note_title">Заметка</string>
     <string name="appointment_overlap_dismiss">Понятно</string>
     <string name="appointment_overlap_intro">На это время также записаны:</string>
+    <string name="appointment_overlap_seam">Пересекаются · %1$s</string>
     <string name="appointment_overlap_title">Пересечение по времени</string>
     <string name="appointment_photo_after">После</string>
     <string name="appointment_photo_before">До</string>
