@@ -108,6 +108,7 @@ import com.northphoenix.hairdresserclientmanager.ui.components.Kicker
 import com.northphoenix.hairdresserclientmanager.ui.components.LoadFailed
 import com.northphoenix.hairdresserclientmanager.ui.components.ScreenPadding
 import com.northphoenix.hairdresserclientmanager.ui.components.fittedTextStyle
+import com.northphoenix.hairdresserclientmanager.ui.components.rememberNow
 import com.northphoenix.hairdresserclientmanager.ui.theme.HcmColors
 import java.time.LocalDate
 import java.time.YearMonth
@@ -721,7 +722,7 @@ internal fun dayPageList(day: LocalDate, shown: CalendarDay, current: List<Appoi
  */
 internal fun dayAreaHeight(screen: Int, titleHeight: Int, calendarHeight: Int): Int = (screen - titleHeight - calendarHeight).coerceAtLeast(0)
 
-/** A day's title and its Appointments, from today on with what each overlaps ([DayOverlaps]). Without [onRetry], a day that could not be loaded shows that it is loading: its own read says so once it is selected. */
+/** A day's title and its Appointments, with what each overlaps ([DayOverlaps]). Without [onRetry], a day that could not be loaded shows that it is loading: its own read says so once it is selected. */
 @Composable
 private fun DayList(day: LocalDate, today: LocalDate, appointments: List<Appointment>, load: LoadState, onRetry: (() -> Unit)?, onOpenAppointment: (String) -> Unit) {
     val format = LocalTimeFormat.current
@@ -737,8 +738,9 @@ private fun DayList(day: LocalDate, today: LocalDate, appointments: List<Appoint
         }
         else -> LoadingRow()
     }
-    // From today on, a card that overlaps another of the day names it.
-    val overlaps = remember(appointments, day, today) { DayOverlaps.onDay(appointments, day, today) }
+    // A card that overlaps another of the day names it, until that is over.
+    val now by rememberNow()
+    val overlaps = remember(appointments, now) { DayOverlaps.of(appointments, now) }
 
     appointments.forEach { appointment ->
         key(appointment.id) {

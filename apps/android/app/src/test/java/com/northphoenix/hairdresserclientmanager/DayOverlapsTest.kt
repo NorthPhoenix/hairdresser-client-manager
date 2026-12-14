@@ -4,7 +4,7 @@ import com.northphoenix.hairdresserclientmanager.data.Appointment
 import com.northphoenix.hairdresserclientmanager.data.AppointmentStatus
 import com.northphoenix.hairdresserclientmanager.data.LocationType
 import com.northphoenix.hairdresserclientmanager.domain.DayOverlaps
-import java.time.LocalDate
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -12,6 +12,9 @@ import org.junit.Test
 class DayOverlapsTest {
     private fun appointment(id: String, startsAt: String, endsAt: String? = null, status: AppointmentStatus = AppointmentStatus.SCHEDULED) =
         Appointment(id = id, primaryClientId = "c-$id", primaryClientName = id, startsAt = startsAt, endsAt = endsAt, status = status, locationType = LocationType.IN_SALON)
+
+    // Before every Appointment of these tests.
+    private val morning = Instant.parse("2026-12-15T12:00:00Z")
 
     private fun ids(overlaps: Map<String, List<Appointment>>) = overlaps.mapValues { (_, others) -> others.map { it.id } }
 
@@ -23,6 +26,7 @@ class DayOverlapsTest {
                 appointment("b", "2026-12-15T17:00:00Z", "2026-12-15T18:00:00Z"),
                 appointment("c", "2026-12-15T19:00:00Z"),
             ),
+            morning,
         )
 
         assertEquals(mapOf("a" to listOf("b"), "b" to listOf("a")), ids(overlaps))
@@ -39,6 +43,7 @@ class DayOverlapsTest {
                 appointment("d", "2026-12-15T18:00:00Z"),
                 appointment("e", "2026-12-15T18:29:00Z", "2026-12-15T19:00:00Z"),
             ),
+            morning,
         )
 
         assertEquals(mapOf("d" to listOf("e"), "e" to listOf("d")), ids(overlaps))
@@ -53,6 +58,7 @@ class DayOverlapsTest {
                 appointment("completed", "2026-12-15T16:15:00Z", status = AppointmentStatus.COMPLETED),
                 appointment("no-show", "2026-12-15T16:30:00Z", status = AppointmentStatus.NO_SHOW),
             ),
+            morning,
         )
 
         assertEquals(emptyMap<String, List<String>>(), ids(overlaps))
@@ -66,18 +72,26 @@ class DayOverlapsTest {
                 appointment("first", "2026-12-15T16:30:00Z"),
                 appointment("second", "2026-12-15T18:00:00Z"),
             ),
+            morning,
         )
 
         assertEquals(mapOf("long" to listOf("first", "second"), "first" to listOf("long"), "second" to listOf("long")), ids(overlaps))
     }
 
     @Test
-    fun `a day before today is left alone`() {
-        val list = listOf(appointment("a", "2026-12-15T16:00:00Z"), appointment("b", "2026-12-15T16:00:00Z"))
-        val day = LocalDate.of(2026, 12, 15)
+    fun `an overlap is named until the time the two share is over`() {
+        // 10:00–12:00 over 10:30–11:00 and over 11:30 (no end: until 12:00).
+        val list = listOf(
+            appointment("long", "2026-12-15T16:00:00Z", "2026-12-15T18:00:00Z"),
+            appointment("short", "2026-12-15T16:30:00Z", "2026-12-15T17:00:00Z"),
+            appointment("late", "2026-12-15T17:30:00Z"),
+        )
 
-        assertEquals(emptyMap<String, List<Appointment>>(), DayOverlaps.onDay(list, day, today = day.plusDays(1)))
-        assertEquals(setOf("a", "b"), DayOverlaps.onDay(list, day, today = day).keys)
-        assertEquals(setOf("a", "b"), DayOverlaps.onDay(list, day, today = day.minusDays(1)).keys)
+        // While both go on, and after the first is over: only "short" has ended its overlap.
+        assertEquals(mapOf("long" to listOf("short", "late"), "short" to listOf("long"), "late" to listOf("long")), ids(DayOverlaps.of(list, Instant.parse("2026-12-15T16:45:00Z"))))
+        assertEquals(mapOf("long" to listOf("late"), "late" to listOf("long")), ids(DayOverlaps.of(list, Instant.parse("2026-12-15T17:00:00Z"))))
+        // At noon both are over, as is a whole day that is past.
+        assertEquals(emptyMap<String, List<String>>(), ids(DayOverlaps.of(list, Instant.parse("2026-12-15T18:00:00Z"))))
+        assertEquals(emptyMap<String, List<String>>(), ids(DayOverlaps.of(list, Instant.parse("2026-12-16T12:00:00Z"))))
     }
 }
