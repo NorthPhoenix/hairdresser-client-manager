@@ -84,6 +84,8 @@ fun cardAddress(appointment: Appointment): String =
  * outcome; a tap anywhere else still opens the Appointment. With [onRemind] it ends in a
  * 'Remind' button instead (a card is not given both: one is for an Appointment that has started,
  * the other for one that has not), with the time of the last reminder beside it when there was one.
+ * Without [framed] it has no frame of its own: it is one of the cards of a block of Appointments
+ * that overlap ([OverlappingCards]), which frames them all.
  */
 @Composable
 fun AppointmentCard(
@@ -97,13 +99,14 @@ fun AppointmentCard(
     reminded: String? = null,
     /** With [onRemind]: what to check before the reminder goes, as it would send it to the Client (a start at night), over the button. */
     question: CardQuestion? = null,
+    framed: Boolean = true,
 ) {
     val format = LocalTimeFormat.current
     // Named by a Client who is in it, also when its primary Client is not (AppointmentClients.Fault).
     val name = AppointmentClients.leadName(appointment)
     val others = AppointmentClients.othersCount(appointment)
 
-    HcmCard(modifier.fillMaxWidth(), onClick = onClick, contentPadding = PaddingValues(0.dp)) {
+    HcmCard(modifier.fillMaxWidth(), onClick = onClick, contentPadding = PaddingValues(0.dp), framed = framed) {
         Row(Modifier.height(IntrinsicSize.Min).padding(vertical = 16.dp)) {
             Column(
                 Modifier.widthIn(min = 84.dp).padding(start = 18.dp, end = 14.dp),

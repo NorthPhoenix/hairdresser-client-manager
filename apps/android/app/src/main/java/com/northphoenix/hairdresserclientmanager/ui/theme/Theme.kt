@@ -36,6 +36,8 @@ object HcmColors {
     val SuccessSoft = Color(0xFFDCEBE0)
     val Warning = Color(0xFF8F5600)
     val WarningSoft = Color(0xFFF7E7C9)
+    /** The outline of a warning drawn around things, such as the cards of Appointments that overlap. */
+    val WarningOutline = Color(0xFFD9A54A)
     val Danger = Color(0xFFA6281E)
     val DangerSoft = Color(0xFFF8DFDB)
 }

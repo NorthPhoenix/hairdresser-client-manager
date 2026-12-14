@@ -4,7 +4,9 @@ import com.northphoenix.hairdresserclientmanager.data.Appointment
 import com.northphoenix.hairdresserclientmanager.data.AppointmentParticipant
 import com.northphoenix.hairdresserclientmanager.data.AppointmentStatus
 import com.northphoenix.hairdresserclientmanager.data.LocationType
+import com.northphoenix.hairdresserclientmanager.state.Notice
 import com.northphoenix.hairdresserclientmanager.state.OverlapWarnings
+import com.northphoenix.hairdresserclientmanager.state.noticeAfterMove
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -118,5 +120,19 @@ class OverlapWarningsTest {
         warnings.clear()
 
         assertEquals(emptyMap<String, List<Appointment>>(), shown())
+    }
+
+    @Test
+    fun `a night start moved to the day says when it overlaps another Appointment now`() {
+        val moved = Notice(R.string.night_start_moved, args = listOf("11:00"))
+        val overlapping = Notice(R.string.night_start_moved_overlap, args = listOf("11:00"))
+
+        // From the tomorrow card, where the Home View shows no overlap warning, or from a screen left before the answer.
+        assertEquals(overlapping, noticeAfterMove(moved, overlapping, conflicts = listOf(bob)))
+        // Nothing at the new time.
+        assertEquals(moved, noticeAfterMove(moved, overlapping, conflicts = emptyList()))
+        // A move that asks for no such notice (the edit form, saved on the Appointment's screen) says what it did.
+        val formSaved = Notice(R.string.appointment_time_and_place_saved)
+        assertEquals(formSaved, noticeAfterMove(formSaved, overlapping = null, conflicts = listOf(bob)))
     }
 }
