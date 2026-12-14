@@ -28,18 +28,22 @@ object ClientRules {
      * [comparablePhone]. A Client the Stylist has said is someone else ([ClientProfile.distinctFromIds], on
      * either side) is not one, and neither is anyone for a Client without a number. In the order of [clients].
      */
-    fun possibleDuplicates(client: ClientProfile, clients: List<ClientProfile>): List<ClientProfile> {
-        val number = comparablePhone(client.phone)
+    fun possibleDuplicates(client: ClientProfile, clients: List<ClientProfile>): List<ClientProfile> =
+        possibleDuplicates(client.id, client.distinctFromIds, client.phone, clients)
+
+    /** As above, for the Client [clientId] (null for one not saved yet) with the number [phone]. */
+    private fun possibleDuplicates(clientId: String?, distinctFromIds: List<String>?, phone: String, clients: List<ClientProfile>): List<ClientProfile> {
+        val number = comparablePhone(phone)
 
         if (number.isEmpty()) {
             return emptyList()
         }
 
         return clients.filter { other ->
-            other.id != client.id &&
+            other.id != clientId &&
                 comparablePhone(other.phone) == number &&
-                other.id !in client.distinctFromIds.orEmpty() &&
-                client.id !in other.distinctFromIds.orEmpty()
+                other.id !in distinctFromIds.orEmpty() &&
+                (clientId == null || clientId !in other.distinctFromIds.orEmpty())
         }
     }
 
@@ -80,17 +84,15 @@ object ClientRules {
     }
 
     /**
-     * True when another Client already uses this phone number. Saving is still allowed after a warning.
-     * Numbers are compared by [comparablePhone]. A phone without a digit is no number and never a duplicate.
+     * True when saving [phone] for the Client [editingClientId] (null for a new one) would make them a
+     * possible duplicate of another Client, by the rule of [possibleDuplicates]: another Client uses this
+     * number, and the Stylist has not said that Client is someone else. Saving is still allowed after a
+     * warning. A phone without a digit is no number and never a duplicate.
      */
     fun isDuplicatePhone(clients: List<ClientProfile>, editingClientId: String?, phone: String): Boolean {
-        val number = comparablePhone(phone)
+        val editing = editingClientId?.let { id -> clients.firstOrNull { it.id == id } }
 
-        if (number.isEmpty()) {
-            return false
-        }
-
-        return clients.any { it.id != editingClientId && comparablePhone(it.phone) == number }
+        return possibleDuplicates(editingClientId, editing?.distinctFromIds, phone, clients).isNotEmpty()
     }
 
     /**

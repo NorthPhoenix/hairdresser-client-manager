@@ -1117,13 +1117,21 @@ fun ConfirmDialog(
     onDismiss: () -> Unit,
     danger: Boolean = false,
     dismissText: String = stringResource(R.string.cancel),
+    /** A third answer, between the two, such as "Replace…" beside "Delete". None when null. */
+    otherText: String? = null,
+    onOther: () -> Unit = {},
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, style = MaterialTheme.typography.headlineSmall) },
         text = { Text(body, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) },
         confirmButton = { TextAction(confirmText, onClick = onConfirm, danger = danger) },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(dismissText, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onDismiss) { Text(dismissText, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                otherText?.let { TextAction(it, onClick = onOther) }
+            }
+        },
         containerColor = MaterialTheme.colorScheme.surface,
         shape = MaterialTheme.shapes.extraLarge,
     )

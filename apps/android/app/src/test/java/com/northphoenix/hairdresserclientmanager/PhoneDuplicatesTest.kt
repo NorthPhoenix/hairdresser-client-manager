@@ -6,7 +6,9 @@ import com.northphoenix.hairdresserclientmanager.domain.ClientRules
 import com.northphoenix.hairdresserclientmanager.domain.PhoneFormat
 import com.northphoenix.hairdresserclientmanager.state.withSaved
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PhoneDuplicatesTest {
@@ -80,6 +82,41 @@ class PhoneDuplicatesTest {
         val allSaid = listOf(a.copy(distinctFromIds = listOf("b", "c")), b.copy(distinctFromIds = listOf("c")), c)
 
         assertEquals(emptySet<String>(), ClientRules.withPossibleDuplicates(allSaid))
+    }
+
+    @Test
+    fun `the form does not ask about a number shared with a Client said to be someone else, from either side`() {
+        val mother = client("a", "(512) 917-4528", distinctFrom = listOf("b"))
+        val son = client("b", "+1 512 917 4528")
+        val clients = listOf(mother, son)
+
+        // Saving either of them again, the number as it is or written another way.
+        assertFalse(ClientRules.isDuplicatePhone(clients, editingClientId = "a", phone = "(512) 917-4528"))
+        assertFalse(ClientRules.isDuplicatePhone(clients, editingClientId = "b", phone = "5129174528"))
+        // Said from the other side only.
+        val saidBySon = listOf(mother.copy(distinctFromIds = null), son.copy(distinctFromIds = listOf("a")))
+
+        assertFalse(ClientRules.isDuplicatePhone(saidBySon, editingClientId = "a", phone = "(512) 917-4528"))
+        assertFalse(ClientRules.isDuplicatePhone(saidBySon, editingClientId = "b", phone = "(512) 917-4528"))
+        // A form whose Client the list does not hold (yet): the other Client's word still counts.
+        assertFalse(ClientRules.isDuplicatePhone(listOf(son.copy(distinctFromIds = listOf("a"))), editingClientId = "a", phone = "5129174528"))
+        assertTrue(ClientRules.isDuplicatePhone(listOf(son), editingClientId = "a", phone = "5129174528"))
+    }
+
+    @Test
+    fun `the form still asks about a number of a Client nobody said is someone else`() {
+        val mother = client("a", "(512) 917-4528", distinctFrom = listOf("b"))
+        val son = client("b", "+1 512 917 4528")
+        val daughter = client("c", "512-917-4528")
+
+        // A third Client with the number is a possible duplicate of both.
+        assertTrue(ClientRules.isDuplicatePhone(listOf(mother, son, daughter), editingClientId = "a", phone = "(512) 917-4528"))
+        assertTrue(ClientRules.isDuplicatePhone(listOf(mother, son, daughter), editingClientId = "c", phone = "(512) 917-4528"))
+        // Nobody has said a new Client is someone else.
+        assertTrue(ClientRules.isDuplicatePhone(listOf(mother, son), editingClientId = null, phone = "5129174528"))
+        // Taking the number of a Client said to be someone else asks nothing either; a number of a Client nobody said is someone else still asks.
+        assertFalse(ClientRules.isDuplicatePhone(listOf(mother, son.copy(phone = "(512) 555-0100")), editingClientId = "a", phone = "(512) 555-0100"))
+        assertTrue(ClientRules.isDuplicatePhone(listOf(mother, son, client("d", "(512) 555-0101")), editingClientId = "a", phone = "512 555 0101"))
     }
 
     @Test
