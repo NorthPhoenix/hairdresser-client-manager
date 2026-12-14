@@ -1,6 +1,7 @@
 package com.northphoenix.hairdresserclientmanager.state
 
 import android.net.Uri
+import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.core.content.FileProvider
 import androidx.lifecycle.SavedStateHandle
@@ -111,9 +112,10 @@ import kotlinx.serialization.json.put
 /**
  * A transient message for the snackbar, resolved to text by the UI in the current app language. [args] fill the text's placeholders.
  * With [quantity], [message] is a `plurals` resource, and the form is chosen by the quantity. [action] is a button on the notice, such as 'Undo'.
+ * [message] may be either kind, so lint cannot check that it matches [quantity]: a `plurals` without one, or a string with one, fails when the notice is shown.
  */
 data class Notice(
-    @StringRes val message: Int,
+    @StringRes @PluralsRes val message: Int,
     val isError: Boolean = false,
     val args: List<Any> = emptyList(),
     val quantity: Int? = null,
