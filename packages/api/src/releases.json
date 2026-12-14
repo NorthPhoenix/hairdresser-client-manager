@@ -1,5 +1,20 @@
 [
   {
+    "versionCode": 40,
+    "versionName": "1.38.0",
+    "date": "2026-12-14",
+    "notes": {
+      "ru": [
+        "В вопросе перед удалением услуги из записи появилась кнопка «Заменить…»: можно сразу выбрать вместо неё другую услугу или несколько, без отдельного удаления и добавления",
+        "Если для двух клиентов с одним номером уже нажато «Это разные люди», при сохранении любого из них больше не появляется вопрос «Номер уже используется»"
+      ],
+      "en": [
+        "The question before a Service is deleted from an Appointment now also offers \"Replace…\": pick another Service, or several, in its place in one step, without deleting and adding separately",
+        "Once two Clients who share a phone number are marked \"Different people\", saving either of them no longer asks \"Phone already used\""
+      ]
+    }
+  },
+  {
     "versionCode": 39,
     "versionName": "1.37.0",
     "date": "2026-12-14",
