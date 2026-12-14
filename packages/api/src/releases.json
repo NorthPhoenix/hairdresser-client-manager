@@ -1,5 +1,20 @@
 [
   {
+    "versionCode": 39,
+    "versionName": "1.37.0",
+    "date": "2026-12-14",
+    "notes": {
+      "ru": [
+        "Если на экране записи, которая ещё не началась, нажать «Завершена» или «Неявка», приложение сначала спросит, показав дату и время начала: так статус не поставится по ошибке на следующую запись",
+        "Копирование услуг в уже завершённую запись тоже сначала спрашивает, с датой и временем начала: так услуги не попадут по ошибке в прошедший визит"
+      ],
+      "en": [
+        "Tapping Completed or No-show on an Appointment that has not started yet now asks first, showing when it starts, so a status is not set on the next booking by mistake",
+        "Copying Services into an Appointment that is already completed also asks first, showing when it starts, so Services do not land on a past visit by mistake"
+      ]
+    }
+  },
+  {
     "versionCode": 38,
     "versionName": "1.36.0",
     "date": "2026-12-14",
