@@ -61,6 +61,7 @@
     <string name="appointment_note_title">Заметка</string>
     <string name="appointment_overlap_dismiss">Понятно</string>
     <string name="appointment_overlap_intro">На это время также записаны:</string>
+    <string name="appointment_overlap_seam">Пересекаются · %1$s</string>
     <string name="appointment_overlap_title">Пересечение по времени</string>
     <string name="appointment_photo_after">После</string>
     <string name="appointment_photo_before">До</string>
@@ -722,6 +723,7 @@
     <string name="night_start_change">Изменить на %1$s</string>
     <string name="night_start_keep">Время верное</string>
     <string name="night_start_moved">Начало перенесено на %1$s.</string>
+    <string name="night_start_moved_overlap">Начало перенесено на %1$s, но запись пересекается по времени с другой.</string>
     <!-- Calendar Integration (ADR 0003) -->
     <string name="calendar_integration_title">Google Календарь</string>
     <string name="calendar_integration_intro">Записи будут видны и в Google Календаре: на этом телефоне, на компьютере и везде, где вы входите в Google. Создаёте и меняете их по-прежнему здесь.</string>

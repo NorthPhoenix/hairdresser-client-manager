@@ -1,5 +1,20 @@
 [
   {
+    "versionCode": 42,
+    "versionName": "1.40.0",
+    "date": "2026-12-14",
+    "notes": {
+      "ru": [
+        "Записи, которые пересекаются по времени, на главном экране и в календаре теперь собраны в одну рамку: на стыке написано «Пересекаются» и время, когда они идут одновременно. Рамка пропадает, когда это время прошло",
+        "Если ночное начало записи на завтра перенести кнопкой «Изменить на …», а новое время пересекается с другой записью, уведомление сразу говорит об этом"
+      ],
+      "en": [
+        "Appointments that overlap in time are now joined into one frame on Home and in the Calendar, with \"Overlapping\" and the time they run at once on the seam between them. The frame goes away once that time is over",
+        "When a night-time start of tomorrow's Appointment is moved with \"Change to …\" and the new time overlaps another Appointment, the notice says so at once"
+      ]
+    }
+  },
+  {
     "versionCode": 41,
     "versionName": "1.39.0",
     "date": "2026-12-14",

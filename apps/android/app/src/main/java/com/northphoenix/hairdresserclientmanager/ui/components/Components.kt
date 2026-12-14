@@ -73,6 +73,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
@@ -122,7 +123,11 @@ import com.northphoenix.hairdresserclientmanager.ui.theme.colors
 
 val ScreenPadding = 20.dp
 
-/** The standard raised panel: warm surface, hairline border, no shadow. */
+/**
+ * The standard raised panel: warm surface, hairline border, no shadow. [framed] false leaves out
+ * the surface, the border and the rounded corners, for a card inside a frame of its own, such as
+ * the block of Appointments that overlap ([OverlappingCards]).
+ */
 @Composable
 fun HcmCard(
     modifier: Modifier = Modifier,
@@ -132,15 +137,18 @@ fun HcmCard(
     contentPadding: PaddingValues = PaddingValues(18.dp),
     /** For a card with [onClick]: whether a tap does anything now. */
     enabled: Boolean = true,
+    framed: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = MaterialTheme.shapes.large
+    val shape = if (framed) MaterialTheme.shapes.large else RectangleShape
+    val surface = if (framed) color else Color.Transparent
+    val border = if (framed) BorderStroke(1.dp, borderColor) else null
     val body: @Composable () -> Unit = { Column(Modifier.fillMaxWidth().padding(contentPadding), content = content) }
 
     if (onClick != null) {
-        Surface(onClick = onClick, modifier = modifier, enabled = enabled, shape = shape, color = color, border = BorderStroke(1.dp, borderColor), content = body)
+        Surface(onClick = onClick, modifier = modifier, enabled = enabled, shape = shape, color = surface, border = border, content = body)
     } else {
-        Surface(modifier = modifier, shape = shape, color = color, border = BorderStroke(1.dp, borderColor), content = body)
+        Surface(modifier = modifier, shape = shape, color = surface, border = border, content = body)
     }
 }
 
