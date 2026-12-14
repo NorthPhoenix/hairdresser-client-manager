@@ -2,6 +2,7 @@ package com.northphoenix.hairdresserclientmanager
 
 import com.northphoenix.hairdresserclientmanager.data.ApiException
 import com.northphoenix.hairdresserclientmanager.state.ChangeOutcome
+import com.northphoenix.hairdresserclientmanager.state.ContactImportProgress
 import com.northphoenix.hairdresserclientmanager.state.ContactImportResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,5 +43,30 @@ class ContactImportResultTest {
         assertFalse(ContactImportResult.mayBeClient(ApiException("Unauthorized", code = "UNAUTHORIZED")))
         assertFalse(ContactImportResult.mayBeClient(ApiException("Name is too long.", code = "BAD_REQUEST")))
         assertFalse(ContactImportResult.mayBeClient(ApiException("Internal server error.", code = "INTERNAL_SERVER_ERROR")))
+    }
+
+    @Test
+    fun `a contact that failed moves the import on, but is not counted as added`() {
+        // «Добавлено 2 из 5» on the button, with the bar at three fifths: the third contact was refused.
+        val progress = ContactImportProgress.of(added = 2, failed = 1, total = 5)
+
+        assertEquals(2, progress.added)
+        assertEquals(3, progress.done)
+        assertEquals(0.6f, progress.fraction, 0.0001f)
+    }
+
+    @Test
+    fun `an import whose contacts all failed has added none, with its bar full`() {
+        val progress = ContactImportProgress.of(added = 0, failed = 4, total = 4)
+
+        assertEquals(0, progress.added)
+        assertEquals(1f, progress.fraction, 0.0001f)
+    }
+
+    @Test
+    fun `an import that has not started is at the start of its bar`() {
+        assertEquals(0f, ContactImportProgress.of(added = 0, failed = 0, total = 3).fraction, 0.0001f)
+        // No contacts at all: nothing to divide by.
+        assertEquals(0f, ContactImportProgress.of(added = 0, failed = 0, total = 0).fraction, 0.0001f)
     }
 }

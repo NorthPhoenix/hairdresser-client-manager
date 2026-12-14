@@ -192,13 +192,14 @@ fun ContactImportScreen(viewModel: AppViewModel, onBack: () -> Unit) {
 
                     if (current != null) {
                         LinearProgressIndicator(
-                            progress = { if (current.second == 0) 0f else current.first.toFloat() / current.second },
+                            progress = { current.fraction },
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
                     PrimaryButton(
                         text = when {
-                            current != null -> stringResource(R.string.contact_import_progress, current.first, current.second)
+                            // The Clients added so far: a contact that failed is not one of them.
+                            current != null -> stringResource(R.string.contact_import_progress, current.added, current.total)
                             selected.isEmpty() -> stringResource(R.string.contact_import_pick)
                             else -> pluralStringResource(R.plurals.contact_import_add, selected.size, selected.size)
                         },
