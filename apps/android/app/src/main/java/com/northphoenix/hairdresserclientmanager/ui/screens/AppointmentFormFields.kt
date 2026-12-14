@@ -356,9 +356,9 @@ internal fun rememberKeptNightStarts(): State<Set<String>> {
 /**
  * Moves [appointment], which starts at night, to the same time on the other half of the same day,
  * the end time with it ([NightStart.moved]), as the edit form saves it. "Start time moved to 11:00 AM."
- * once it is saved, and that the Appointment now overlaps another when it does: the Home View's
- * tomorrow card shows no overlap warning, and the Appointment's screen, which does, may have been
- * left for the Home View by the time a slow answer comes.
+ * once it is saved, and that the Appointment now overlaps another when it does, wherever the Stylist
+ * is when the answer comes: the Appointment's screen, with its overlap warning, may have been left by
+ * then, and the cards of the Home View that name the overlap may be out of view.
  */
 internal fun moveNightStartToDayTime(viewModel: AppViewModel, appointment: Appointment, format: TimeFormat) {
     val current = AppointmentDraft.saved(appointment, format)

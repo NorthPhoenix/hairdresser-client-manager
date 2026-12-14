@@ -49,6 +49,7 @@ import com.northphoenix.hairdresserclientmanager.data.Appointment
 import com.northphoenix.hairdresserclientmanager.domain.AppUpdates
 import com.northphoenix.hairdresserclientmanager.domain.BatchReminders
 import com.northphoenix.hairdresserclientmanager.domain.ClientReminder
+import com.northphoenix.hairdresserclientmanager.domain.DayOverlaps
 import com.northphoenix.hairdresserclientmanager.domain.HomeOutcomes
 import com.northphoenix.hairdresserclientmanager.domain.HomeTomorrow
 import com.northphoenix.hairdresserclientmanager.domain.NightStart
@@ -74,7 +75,8 @@ import java.time.Instant
  * The card of a Scheduled Appointment whose start time has come offers its outcomes, and a day
  * with several unresolved Appointments can complete them all at once. Under them, tomorrow's
  * Scheduled Appointments, each with a one-tap Client Reminder; one that starts at night asks about
- * its time first, as the reminder would send it (see [NightStart]). Above all of it, when there is one,
+ * its time first, as the reminder would send it (see [NightStart]). A card of today or tomorrow that
+ * overlaps another of its day names it ([DayOverlaps]). Above all of it, when there is one,
  * a card about the app itself: what the last update changed, or a newer version.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -94,6 +96,9 @@ fun TodayScreen(viewModel: AppViewModel, onOpenAppointment: (String) -> Unit, on
     // Tomorrow's Scheduled Appointments, in the Stylist's timezone. A day that has not loaded, or failed, has no section.
     val tomorrowRead by viewModel.tomorrow.collectAsStateWithLifecycle()
     val tomorrows = remember(tomorrowRead.data) { HomeTomorrow.scheduled(tomorrowRead.data.orEmpty()) }
+    // What each card of today and of tomorrow overlaps on its day: every booking made, here or elsewhere, not only the last answer.
+    val todayOverlaps = remember(todays) { DayOverlaps.of(todays) }
+    val tomorrowOverlaps = remember(tomorrows) { DayOverlaps.of(tomorrows) }
     val context = LocalContext.current
     // The Appointments reminded, kept on this device: a card says when, and 'Remind all' starts without them checked.
     val reminded by viewModel.reminders.log.collectAsStateWithLifecycle()
@@ -180,6 +185,7 @@ fun TodayScreen(viewModel: AppViewModel, onOpenAppointment: (String) -> Unit, on
                         } else {
                             null
                         },
+                        overlapping = todayOverlaps[appointment.id].orEmpty(),
                         modifier = Modifier.animateItem(),
                     )
                 }
@@ -207,6 +213,7 @@ fun TodayScreen(viewModel: AppViewModel, onOpenAppointment: (String) -> Unit, on
                             onKeep = { nightStarts.keep(appointment.id, Instant.parse(appointment.startsAt)) },
                             onDayTime = { moveNightStartToDayTime(viewModel, appointment, format) },
                         ),
+                        overlapping = tomorrowOverlaps[appointment.id].orEmpty(),
                         modifier = Modifier.animateItem(),
                     )
                 }

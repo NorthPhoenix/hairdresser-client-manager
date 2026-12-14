@@ -96,6 +96,7 @@ import com.northphoenix.hairdresserclientmanager.R
 import com.northphoenix.hairdresserclientmanager.data.Appointment
 import com.northphoenix.hairdresserclientmanager.domain.CalendarPages
 import com.northphoenix.hairdresserclientmanager.domain.CalendarWeek
+import com.northphoenix.hairdresserclientmanager.domain.DayOverlaps
 import com.northphoenix.hairdresserclientmanager.state.AppViewModel
 import com.northphoenix.hairdresserclientmanager.state.CalendarDay
 import com.northphoenix.hairdresserclientmanager.state.LoadState
@@ -720,7 +721,7 @@ internal fun dayPageList(day: LocalDate, shown: CalendarDay, current: List<Appoi
  */
 internal fun dayAreaHeight(screen: Int, titleHeight: Int, calendarHeight: Int): Int = (screen - titleHeight - calendarHeight).coerceAtLeast(0)
 
-/** A day's title and its Appointments. Without [onRetry], a day that could not be loaded shows that it is loading: its own read says so once it is selected. */
+/** A day's title and its Appointments, from today on with what each overlaps ([DayOverlaps]). Without [onRetry], a day that could not be loaded shows that it is loading: its own read says so once it is selected. */
 @Composable
 private fun DayList(day: LocalDate, today: LocalDate, appointments: List<Appointment>, load: LoadState, onRetry: (() -> Unit)?, onOpenAppointment: (String) -> Unit) {
     val format = LocalTimeFormat.current
@@ -736,9 +737,12 @@ private fun DayList(day: LocalDate, today: LocalDate, appointments: List<Appoint
         }
         else -> LoadingRow()
     }
+    // From today on, a card that overlaps another of the day names it.
+    val overlaps = remember(appointments, day, today) { DayOverlaps.onDay(appointments, day, today) }
+
     appointments.forEach { appointment ->
         key(appointment.id) {
-            AppointmentCard(appointment, onClick = { onOpenAppointment(appointment.id) })
+            AppointmentCard(appointment, onClick = { onOpenAppointment(appointment.id) }, overlapping = overlaps[appointment.id].orEmpty())
         }
     }
 }
