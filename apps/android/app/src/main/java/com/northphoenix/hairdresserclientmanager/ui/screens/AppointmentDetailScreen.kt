@@ -58,6 +58,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -93,6 +94,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.northphoenix.hairdresserclientmanager.R
@@ -114,6 +116,7 @@ import com.northphoenix.hairdresserclientmanager.domain.AppointmentTotals
 import com.northphoenix.hairdresserclientmanager.domain.ClientReminder
 import com.northphoenix.hairdresserclientmanager.domain.ClientVisits
 import com.northphoenix.hairdresserclientmanager.domain.ColorFormulaOffer
+import com.northphoenix.hairdresserclientmanager.domain.EarlyOutcome
 import com.northphoenix.hairdresserclientmanager.domain.MenuPicker
 import com.northphoenix.hairdresserclientmanager.domain.Money
 import com.northphoenix.hairdresserclientmanager.domain.NightStart
@@ -127,6 +130,7 @@ import com.northphoenix.hairdresserclientmanager.domain.UnsavedInput
 import com.northphoenix.hairdresserclientmanager.i18n.label
 import com.northphoenix.hairdresserclientmanager.i18n.messageRes
 import com.northphoenix.hairdresserclientmanager.state.AppViewModel
+import com.northphoenix.hairdresserclientmanager.state.FailedTexts
 import com.northphoenix.hairdresserclientmanager.state.LoadState
 import com.northphoenix.hairdresserclientmanager.state.PhotoUpload
 import com.northphoenix.hairdresserclientmanager.state.Read
@@ -164,6 +168,7 @@ import com.northphoenix.hairdresserclientmanager.ui.components.TextAction
 import com.northphoenix.hairdresserclientmanager.ui.components.fittedTextStyle
 import com.northphoenix.hairdresserclientmanager.ui.components.icon
 import com.northphoenix.hairdresserclientmanager.ui.components.rememberNow
+import com.northphoenix.hairdresserclientmanager.ui.components.rememberOpenSheet
 import com.northphoenix.hairdresserclientmanager.ui.components.rememberRequestKey
 import com.northphoenix.hairdresserclientmanager.ui.components.tagTextStyle
 import com.northphoenix.hairdresserclientmanager.ui.openUri
@@ -337,15 +342,19 @@ private fun AppointmentDetail(
     val overlapping = viewModel.overlapWarnings.collectAsStateWithLifecycle().value[appointment.id].orEmpty()
     val scroll = rememberScrollState()
     val isGroup = appointment.participants.size > 1
-    var sheet by rememberSaveable(stateSaver = DetailSheet.Saver) {
-        mutableStateOf<DetailSheet?>(DetailSheet.AddService().takeIf { AppointmentDraft.opensAddingServices(justCreated, overlapping.isNotEmpty()) })
+    // A save made in a sheet closes the opening of it the save was made in, not a sheet opened since (see OpenSheet).
+    val sheets = rememberOpenSheet(DetailSheet.Saver) {
+        DetailSheet.AddService().takeIf { AppointmentDraft.opensAddingServices(justCreated, overlapping.isNotEmpty()) }
     }
+    var sheet by sheets
     LaunchedEffect(Unit) { onOpened() }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     // The Service whose delete is being asked about. By id, like an open sheet: it is looked up again on every composition.
     var deletingServiceId by rememberSaveable { mutableStateOf<String?>(null) }
     // The Client whose removal from the Appointment is being asked about, by id as well.
     var removingClientId by rememberSaveable { mutableStateOf<String?>(null) }
+    // An outcome tapped before the Appointment's start time, while the screen asks about it (see EarlyOutcome).
+    var earlyOutcome by rememberSaveable { mutableStateOf<AppointmentStatus?>(null) }
     // Null for all but an Appointment that changes at the same moment once left without its primary Client among its Clients.
     val clientsFault = AppointmentClients.fault(appointment)
 
@@ -353,11 +362,14 @@ private fun AppointmentDetail(
     // A text that is being saved is the Appointment's already, so it is not unsaved. When the save
     // fails the Appointment goes back, the text stays in its field, and it is unsaved again.
     // What is typed into a field while its save is on its way stays there when the save is answered, and is unsaved then.
-    var noteDraft by rememberDraft(appointment.id, saved = saved.note, shown = appointment.note, text = { it }, after = UnsavedInput::noteDraft)
+    // A save that failed while no screen of the Appointment was in front left its text with the ViewModel: the field starts from it, unsaved.
+    val failed = rememberFailedTexts(viewModel, appointment.id)
+    var noteDraft by rememberDraft(appointment.id, saved = saved.note, shown = appointment.note, kept = failed.note, text = { it }, after = UnsavedInput::noteDraft)
     var finalTotalDraft by rememberDraft(
         appointment.id,
         saved = saved.finalTotalCentsOverride,
         shown = appointment.finalTotalCentsOverride,
+        kept = failed.finalTotal,
         text = { it?.let(Money::centsToPrice).orEmpty() },
         after = UnsavedInput::finalTotalDraft,
     )
@@ -510,7 +522,13 @@ private fun AppointmentDetail(
                             ChoiceChip(
                                 stringResource(status.label),
                                 selected = appointment.status == status,
-                                onClick = { viewModel.setAppointmentStatus(appointment.id, status) },
+                                onClick = {
+                                    if (EarlyOutcome.asks(appointment, status, Instant.now())) {
+                                        earlyOutcome = status
+                                    } else {
+                                        viewModel.setAppointmentStatus(appointment.id, status)
+                                    }
+                                },
                             )
                         }
                     }
@@ -797,10 +815,10 @@ private fun AppointmentDetail(
                 onDismiss = { sheet = null },
                 onMissingName = { viewModel.notify(R.string.service_name_required, isError = true) },
                 onAddFromMenu = { picks ->
-                    viewModel.addMenuServices(appointment.id, picks, menuRequestKey) { sheet = null }
+                    viewModel.addMenuServices(appointment.id, picks, menuRequestKey, onSuccess = sheets.closerAfterSave(sameAgainToo = false))
                 },
                 onAddCustom = { clientId, name, priceCents, note ->
-                    viewModel.addService(appointment.id, clientId, null, name, priceCents, note, customRequestKey) { sheet = null }
+                    viewModel.addService(appointment.id, clientId, null, name, priceCents, note, customRequestKey, onSuccess = sheets.closerAfterSave(sameAgainToo = false))
                 },
                 onAddPerson = { clientId, onAdded -> viewModel.addParticipant(appointment.id, clientId, onAdded) },
                 onCreatePerson = { name, requestKey, onAdded -> viewModel.addNewParticipant(appointment.id, name, requestKey, onAdded) },
@@ -822,6 +840,13 @@ private fun AppointmentDetail(
             // Asked for when the sheet opens: a list that cannot be loaded says so as a notice too.
             LaunchedEffect(appointment.id, clientIds) { viewModel.loadCopySources(appointment.id, clientIds) }
 
+            // Opened again meanwhile, the sheet shows this copy on its way: it closes with it, as the sheet the copy was made in.
+            val copy = { sourceId: String? -> viewModel.copyServices(appointment.id, sourceId, requestKey, onSuccess = sheets.closerAfterSave(sameAgainToo = true)) }
+            // A copy into a Completed Appointment waits while the sheet asks about it (see AppointmentCopying.asksBeforeCopy),
+            // with the source it was tapped on: none for the latest.
+            var askingCopy by rememberSaveable { mutableStateOf(false) }
+            var askingCopySourceId by rememberSaveable { mutableStateOf<String?>(null) }
+
             CopyServicesSheet(
                 sources = sources.data.orEmpty(),
                 load = sources.state,
@@ -830,8 +855,33 @@ private fun AppointmentDetail(
                 busy = busy,
                 format = format,
                 onDismiss = { sheet = null },
-                onCopy = { sourceId -> viewModel.copyServices(appointment.id, sourceId, requestKey) { sheet = null } },
+                onCopy = { sourceId ->
+                    if (AppointmentCopying.asksBeforeCopy(appointment)) {
+                        askingCopySourceId = sourceId
+                        askingCopy = true
+                    } else {
+                        copy(sourceId)
+                    }
+                },
             )
+
+            if (askingCopy && !AppointmentCopying.asksBeforeCopy(appointment)) {
+                // No longer Completed by now (a status save that failed, a reload): nothing is left to ask about, also
+                // when it is Completed again later. A source tapped after that copies at once, as into any Appointment not Completed.
+                askingCopy = false
+            } else if (askingCopy) {
+                ConfirmDialog(
+                    title = stringResource(R.string.copy_services_into_completed_title),
+                    // With its date also today: the next visit booked from this one is often at the same time of day.
+                    body = stringResource(R.string.copy_services_into_completed_body, format.dateAndTime(appointment.startsAt)),
+                    confirmText = stringResource(R.string.copy_services_into_completed_confirm),
+                    onConfirm = {
+                        askingCopy = false
+                        copy(askingCopySourceId)
+                    },
+                    onDismiss = { askingCopy = false },
+                )
+            }
         }
         DetailSheet.Edit -> EditAppointmentSheet(
             appointment = appointment,
@@ -840,8 +890,11 @@ private fun AppointmentDetail(
             onDismiss = { sheet = null },
             onRefused = { viewModel.notify(it, isError = true) },
             onSave = { times, locationType, ownAddress, saveAddressToClient ->
+                // Opened again meanwhile, the sheet would put what this save changes back over what is typed there: it closes, as before.
+                val close = sheets.closerAfterSave(sameAgainToo = true)
+
                 viewModel.editAppointment(appointment.id, times, locationType, ownAddress, saveAddressToClient = saveAddressToClient) {
-                    sheet = null
+                    close()
                     keepIfAtNight(times?.startsAt ?: Instant.parse(appointment.startsAt))
                 }
             },
@@ -859,7 +912,7 @@ private fun AppointmentDetail(
                     clientName = appointment.participants.firstOrNull { it.clientId == service.clientId }?.name.takeIf { isGroup },
                     busy = busy,
                     onDismiss = { sheet = null },
-                    onSave = { edit -> viewModel.updateService(appointment.id, service.id, edit) { sheet = null } },
+                    onSave = { edit -> viewModel.updateService(appointment.id, service.id, edit, onSuccess = sheets.closerAfterSave(sameAgainToo = true)) },
                 )
             }
         }
@@ -880,7 +933,8 @@ private fun AppointmentDetail(
                     onDismiss = { sheet = null },
                     onMissingFormula = { viewModel.notify(R.string.color_formula_required, isError = true) },
                     onSave = { text, placement ->
-                        viewModel.saveColorFormula(appointment.id, service.id, formula?.id, text, placement, requestKey) { sheet = null }
+                        // A Color Formula's editor opened again was filled in before the save; the sheet that adds one starts empty.
+                        viewModel.saveColorFormula(appointment.id, service.id, formula?.id, text, placement, requestKey, onSuccess = sheets.closerAfterSave(sameAgainToo = formula != null))
                     },
                     onDelete = { formulaId ->
                         // Not waited for: the sheet closes and the Color Formula is gone now. It is back when the delete fails.
@@ -949,6 +1003,26 @@ private fun AppointmentDetail(
             }
         }
         null -> Unit
+    }
+
+    earlyOutcome?.let { status ->
+        if (appointment.status == status) {
+            // Given that status elsewhere by now (another device, a reload): nothing is left to ask. A start
+            // time that comes while it asks leaves it open: closing under a finger on its button would drop
+            // the tap onto the screen below, and setting the status then is right anyway.
+            earlyOutcome = null
+        } else {
+            ConfirmDialog(
+                title = stringResource(R.string.appointment_early_outcome_title),
+                body = stringResource(R.string.appointment_early_outcome_body, format.stamp(Instant.parse(appointment.startsAt), now), stringResource(status.label)),
+                confirmText = stringResource(R.string.appointment_early_outcome_confirm),
+                onConfirm = {
+                    earlyOutcome = null
+                    viewModel.setAppointmentStatus(appointment.id, status)
+                },
+                onDismiss = { earlyOutcome = null },
+            )
+        }
     }
 
     if (confirmDelete) {
@@ -1117,7 +1191,8 @@ private fun WarningCard(
 
 /**
  * The text of an inline field of the Appointment, whose value is a [T] and is written as [text].
- * It starts from what the Appointment shows ([shown]). Text that differs from that is kept in
+ * It starts from what the Appointment shows ([shown]), or from [kept], the text of a save that
+ * failed after the screen was closed (see [FailedTexts]). Text that differs from [shown] is kept in
  * saved state, so it survives Android recreating the screen; an untouched field is not kept and
  * shows what is saved by then.
  *
@@ -1134,6 +1209,7 @@ private fun <T> rememberDraft(
     appointmentId: String,
     saved: T,
     shown: T,
+    kept: String?,
     text: (T) -> String,
     after: (draft: String, shownBefore: T, shown: T) -> String,
 ): MutableState<String> {
@@ -1146,7 +1222,7 @@ private fun <T> rememberDraft(
         saved,
         saver = Saver<MutableState<String>, String>(save = { draft -> draft.value.takeIf { it != shownText } }, restore = { mutableStateOf(it) }),
     ) {
-        mutableStateOf(before.last?.let { (field, shownBefore) -> after(field.value, shownBefore, shown) } ?: shownText)
+        mutableStateOf(before.last?.let { (field, shownBefore) -> after(field.value, shownBefore, shown) } ?: kept ?: shownText)
     }
 
     SideEffect { before.last = draft to shown }
@@ -1156,6 +1232,36 @@ private fun <T> rememberDraft(
 
 /** What [rememberDraft] had the last time it ran: the field, and what the Appointment showed then. Null before the first time. */
 private class DraftBefore<T>(var last: Pair<MutableState<String>, T>? = null)
+
+/**
+ * The texts that failed saves of [appointmentId]'s note and custom total left while no screen of it
+ * was in front, handed over once as this screen opens (see [FailedTexts]). While this screen is in
+ * front, a save that fails leaves its text in its field instead.
+ */
+@Composable
+private fun rememberFailedTexts(viewModel: AppViewModel, appointmentId: String): FailedTexts.Kept {
+    val handedOver = remember(viewModel, appointmentId) { HandedOverTexts(viewModel, appointmentId) }
+
+    // In front while resumed. A screen that is popped is not resumed from that moment, though it is
+    // still drawn while it slides away, and neither is one under a back swipe or the camera.
+    LifecycleResumeEffect(viewModel, appointmentId) {
+        viewModel.appointmentScreenInFront(appointmentId)
+        onPauseOrDispose { viewModel.appointmentScreenLeftFront(appointmentId) }
+    }
+
+    return handedOver.kept
+}
+
+/** Taken in the composition that makes the fields, so no failure falls in between. Given back if that composition is never shown. */
+private class HandedOverTexts(private val viewModel: AppViewModel, private val appointmentId: String) : RememberObserver {
+    val kept = viewModel.takeFailedTexts(appointmentId)
+
+    override fun onRemembered() = Unit
+
+    override fun onForgotten() = Unit
+
+    override fun onAbandoned() = viewModel.giveBackFailedTexts(appointmentId, kept)
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

@@ -36,6 +36,9 @@
     <string name="appointment_day_booked">Already on this day</string>
     <string name="appointment_day_free">No Appointments on this day</string>
     <string name="appointment_day_free_of_others">No other Appointments on this day</string>
+    <string name="appointment_early_outcome_title">This Appointment hasn\'t started yet</string>
+    <string name="appointment_early_outcome_body">Start time: %1$s. Set the status to “%2$s”?</string>
+    <string name="appointment_early_outcome_confirm">Set</string>
     <string name="appointment_end_before_start">End time must be after start time.</string>
     <string name="appointment_end_label">End time</string>
     <string name="appointment_end_time_skipped">The clocks go forward on that day, so this end time does not exist. Choose another end time.</string>
@@ -135,6 +138,9 @@
     <string name="copy_profile_share_link">Copy link</string>
     <string name="copy_services_done">Services copied: %1$d.</string>
     <string name="copy_services_empty">No completed Appointments with Services for this Appointment\'s Clients.</string>
+    <string name="copy_services_into_completed_body">Start time: %1$s. Copy Services into this Appointment?</string>
+    <string name="copy_services_into_completed_confirm">Copy</string>
+    <string name="copy_services_into_completed_title">This Appointment is completed</string>
     <string name="copy_services_latest">Latest completed Appointment</string>
     <string name="copy_services_running">Copying Services…</string>
     <string name="copy_services_source_empty">Nothing was copied: that Appointment has no Services for this Appointment\'s Clients.</string>

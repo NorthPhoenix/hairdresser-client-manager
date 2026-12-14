@@ -87,6 +87,26 @@ describe("the sign-in of an API request", () => {
     expect(JSON.stringify(telemetry.events())).not.toContain("header.payload.signature");
   });
 
+  it("names only a session id of Clerk's form", async () => {
+    const signedInUserId = await loadSignIn();
+    const ids = ["sess_2qXk9TbYz0aBcDeF", "sess_", "session_1", "sess_a b", `sess_${"a".repeat(65)}`, 42, null];
+
+    for (const sessionId of ids) {
+      const { client } = clerkAnswering({ reason: null, toAuth: () => ({ userId: "user_1", sessionId, factorVerificationAge: [0, -1] }) as { userId: string } });
+
+      await expect(inRequest(() => signedInUserId(apiRequest({ authorization: "Bearer header.payload.signature" }), client))).resolves.toBe("user_1");
+    }
+
+    const [valid, ...others] = telemetry.events();
+
+    expect(valid).toMatchObject({ "auth.session_id": "sess_2qXk9TbYz0aBcDeF", "auth.first_factor_age_minutes": 0 });
+    expect(others).toHaveLength(ids.length - 1);
+    for (const event of others) {
+      expect(event).not.toHaveProperty("auth.session_id");
+      expect(event).toMatchObject({ "auth.first_factor_age_minutes": 0 });
+    }
+  });
+
   it("is no one when Clerk counts the request as signed out, and the event says why", async () => {
     const signedInUserId = await loadSignIn();
     const { client } = clerkAnswering(signedOut);
@@ -537,6 +557,57 @@ describe("the sign-in of an API request, read by Clerk's own client", () => {
     await expect(inRequest(() => signedInUserId(apiRequest(bearer)))).resolves.toBe("user_madeup");
     expect(api).toHaveBeenCalled();
     expect(api.mock.calls.every(([url]) => String(url) === "https://api.clerk.com/v1/jwks")).toBe(true);
+  });
+
+  it("names the session of a valid token and the minutes since its first factor, with either keys", async () => {
+    for (const jwtKey of [undefined, pem]) {
+      const { signedInUserId } = await loadWithKeys(jwtKey);
+      const bearer = { authorization: `Bearer ${token(session({ fva: [10_085, -1] }), privateKey, newKid())}` };
+
+      await expect(inRequest(() => signedInUserId(apiRequest(bearer)))).resolves.toBe("user_madeup");
+    }
+
+    for (const event of telemetry.events()) {
+      expect(event).toMatchObject({ "auth.session_id": "sess_madeup", "auth.first_factor_age_minutes": 10_085 });
+    }
+    expect(telemetry.events().map((event) => event["auth.checked_with"])).toEqual(["clerk_api", "local"]);
+  });
+
+  it("names no first-factor age that the token does not give as whole minutes", async () => {
+    const { signedInUserId } = await loadWithKeys();
+    // Without the claim, a factor never verified (-1), and claims that are not whole minutes.
+    const claims = [{}, { fva: [-1, -1] }, { fva: [1.5, -1] }, { fva: ["42", -1] }, { fva: 42 }, { fva: [] }];
+
+    for (const extra of claims) {
+      const bearer = { authorization: `Bearer ${token(session(extra))}` };
+
+      await expect(inRequest(() => signedInUserId(apiRequest(bearer))), JSON.stringify(extra)).resolves.toBe("user_madeup");
+    }
+
+    for (const event of telemetry.events()) {
+      expect(event).toMatchObject({ "auth.session_id": "sess_madeup" });
+      expect(event).not.toHaveProperty("auth.first_factor_age_minutes");
+    }
+  });
+
+  it("names no session for a request it does not let in", async () => {
+    const { signedInUserId } = await loadWithKeys();
+    const now = Math.floor(Date.now() / 1000);
+    const cases = [
+      token(session({ iat: now - 120, nbf: now - 120, exp: now - 60, fva: [5, -1] })),
+      token(session({ sts: "pending", fva: [5, -1] })),
+      token(session({ fva: [5, -1] }), otherKey)
+    ];
+
+    for (const value of cases) {
+      await expect(inRequest(() => signedInUserId(apiRequest({ authorization: `Bearer ${value}` })))).resolves.toBeNull();
+    }
+
+    expect(telemetry.events()).toHaveLength(cases.length);
+    for (const event of telemetry.events()) {
+      expect(event).not.toHaveProperty("auth.session_id");
+      expect(event).not.toHaveProperty("auth.first_factor_age_minutes");
+    }
   });
 
   it("is no one for a token that ran out, of a session not let in yet, signed by another key, of a machine, unreadable, or none", async () => {

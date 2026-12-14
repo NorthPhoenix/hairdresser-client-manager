@@ -1,6 +1,7 @@
 package com.northphoenix.hairdresserclientmanager.state
 
 import android.net.Uri
+import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.core.content.FileProvider
 import androidx.lifecycle.SavedStateHandle
@@ -111,9 +112,10 @@ import kotlinx.serialization.json.put
 /**
  * A transient message for the snackbar, resolved to text by the UI in the current app language. [args] fill the text's placeholders.
  * With [quantity], [message] is a `plurals` resource, and the form is chosen by the quantity. [action] is a button on the notice, such as 'Undo'.
+ * [message] may be either kind, so lint cannot check that it matches [quantity]: a `plurals` without one, or a string with one, fails when the notice is shown.
  */
 data class Notice(
-    @StringRes val message: Int,
+    @StringRes @PluralsRes val message: Int,
     val isError: Boolean = false,
     val args: List<Any> = emptyList(),
     val quantity: Int? = null,
@@ -171,6 +173,21 @@ data class ContactImportResult(
     internal companion object {
         /** True when a contact whose save failed with [failure] may be a Client all the same (see [unsure]). */
         fun mayBeClient(failure: ApiException): Boolean = failure.outcomeUnknown || failure.screenOutOfDate
+    }
+}
+
+/**
+ * How far an import of contacts has come: how many of the [total] contacts are [done], and how many
+ * of those became Clients ([added]). A contact the server refused, or did not reach, is done but not added.
+ */
+data class ContactImportProgress(val added: Int, val done: Int, val total: Int) {
+    /** The part of the contacts that are done, from 0 to 1. */
+    val fraction: Float
+        get() = if (total <= 0) 0f else done.coerceIn(0, total).toFloat() / total
+
+    companion object {
+        /** Where an import of [total] contacts stands once [added] of them have become Clients and [failed] have not. */
+        fun of(added: Int, failed: Int, total: Int) = ContactImportProgress(added = added, done = added + failed, total = total)
     }
 }
 
@@ -420,6 +437,9 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
     private val tipChanges = LatestWins<String, Long?>()
     private val photoCategoryChanges = LatestWins<String, PhotoCategory>()
     private val shareChoiceChanges = LatestWins<String, Boolean>()
+
+    /** The note and the custom total of Appointments whose save failed after their screen was closed (see [FailedTexts]). */
+    private val failedTexts = FailedTexts(savedState)
 
     /** The photos on their way to the server: kept on the device and sent one at a time until the server has them (see [PhotoUploads]). */
     private val photos = PhotoUploads(
@@ -925,6 +945,7 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
     private fun forgetAppointment(id: String) {
         appointmentReads.forget(id)
         overlaps.gone(id)
+        failedTexts.forget(id)
     }
 
     /**
@@ -937,6 +958,7 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
 
         if (read.state == LoadState.Loaded && read.data == null) {
             overlaps.gone(id)
+            failedTexts.forget(id)
         }
 
         return read.data
@@ -1296,6 +1318,7 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
     private fun forgetDevice() {
         photos.forget()
         keptStylist.kept = null
+        failedTexts.clear()
         viewModelScope.launch {
             // Also when the app is going away.
             withContext(NonCancellable + Dispatchers.IO) {
@@ -1368,10 +1391,10 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
         }
     }
 
-    private val _contactImportProgress = MutableStateFlow<Pair<Int, Int>?>(null)
+    private val _contactImportProgress = MutableStateFlow<ContactImportProgress?>(null)
 
-    /** While contacts are being imported: how many are done, and how many there are. Null when no import is running. */
-    val contactImportProgress: StateFlow<Pair<Int, Int>?> = _contactImportProgress.asStateFlow()
+    /** While contacts are being imported: how many are done, and how many of them were added. Null when no import is running. */
+    val contactImportProgress: StateFlow<ContactImportProgress?> = _contactImportProgress.asStateFlow()
 
     // One key per contact as it is imported, kept until it was added: the contacts that failed are sent again with the
     // key they had, so a retry whose first try was saved but never answered makes no second Client (ADR 0015).
@@ -1402,7 +1425,7 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
             outcome = ContactImportResult::outcome,
         ) {
             // Here, not before: while the reload after an import runs, a second call does nothing, and would leave it set.
-            _contactImportProgress.value = 0 to contacts.size
+            _contactImportProgress.value = ContactImportProgress.of(added = 0, failed = 0, total = contacts.size)
             val added = mutableSetOf<Long>()
             // The Clients they became, in the order they were added.
             val addedClients = mutableListOf<String>()
@@ -1440,7 +1463,8 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
                         unsure = unsure || ContactImportResult.mayBeClient(failure)
                         unreachable = failure.isNetwork || failure.outcomeUnknown || failure.isUnauthorized
                     } finally {
-                        _contactImportProgress.value = (added.size + failed.size) to contacts.size
+                        // A contact that failed moves the bar on, but is not counted as added.
+                        _contactImportProgress.value = ContactImportProgress.of(added = added.size, failed = failed.size, total = contacts.size)
                     }
                 }
             } finally {
@@ -2072,28 +2096,64 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
     fun setAppointmentPrimary(id: String, clientId: String) =
         actOnAppointment(id, clientsChangeKey(id)) { api.updateAppointmentPrimary(id, clientId) }
 
-    /** The note is the Appointment's at once. When it cannot be saved, the Appointment has the note before it again, and its screen still has the text. */
-    fun saveAppointmentNote(id: String, note: String) =
+    /**
+     * For the fields of a screen of Appointment [id] that opens: the note and the custom total
+     * whose save failed while no screen of it was in front, handed over once (see [FailedTexts]).
+     */
+    internal fun takeFailedTexts(id: String): FailedTexts.Kept = failedTexts.take(id)
+
+    /** What [takeFailedTexts] handed to a screen that was never shown, kept again. */
+    internal fun giveBackFailedTexts(id: String, kept: FailedTexts.Kept) = failedTexts.giveBack(id, kept)
+
+    /** A screen of Appointment [id] is in front (resumed): a save that fails meanwhile leaves its text in that screen's field. */
+    internal fun appointmentScreenInFront(id: String) = failedTexts.cameToFront(id)
+
+    internal fun appointmentScreenLeftFront(id: String) = failedTexts.leftFront(id)
+
+    /**
+     * The note is the Appointment's at once. When it cannot be saved, the Appointment has the note before it again, and its screen still has the text.
+     * A screen closed by then gets it back the next time it opens (see [FailedTexts]).
+     */
+    fun saveAppointmentNote(id: String, note: String) {
+        val target = "note:$id"
+        val session = failedTexts.session
+
         saveLatest(
             noteChanges,
             id,
-            "note:$id",
+            target,
             note.trim(),
             saved = appointmentReads[id]?.note,
             R.string.appointment_note_saved,
             edit = { appointment, next -> appointment.copy(note = next) },
-        ) { next -> api.updateAppointmentNote(id, next) }
+        ) { next ->
+            failedTexts.keptWhenFailed(session, noteChanges, target, id, FailedTexts.Field.NOTE, next, text = { it }) { api.updateAppointmentNote(id, next) }
+        }
+    }
 
-    /** [overrideCents] null clears the override, and the final total is the Service total again. Either shows at once. */
-    fun setAppointmentFinalTotal(id: String, overrideCents: Long?) =
+    /**
+     * [overrideCents] null clears the override, and the final total is the Service total again. Either shows at once.
+     * An amount that cannot be saved stays in the field, as the note does (see [saveAppointmentNote]).
+     */
+    fun setAppointmentFinalTotal(id: String, overrideCents: Long?) {
+        val target = "finalTotal:$id"
+        val session = failedTexts.session
+
         saveLatest(
             finalTotalChanges,
             id,
-            "finalTotal:$id",
+            target,
             overrideCents,
             saved = appointmentReads[id]?.finalTotalCentsOverride,
             edit = { appointment, next -> appointment.copy(finalTotalCentsOverride = next, finalTotalCents = next ?: appointment.serviceTotalCents) },
-        ) { next -> api.updateAppointmentFinalTotal(id, next) }
+        ) { next ->
+            // A cleared override leaves the field empty: nothing to keep.
+            val text = { cents: Long? -> cents?.let(Money::centsToPrice) }
+            failedTexts.keptWhenFailed(session, finalTotalChanges, target, id, FailedTexts.Field.FINAL_TOTAL, next, text) {
+                api.updateAppointmentFinalTotal(id, next)
+            }
+        }
+    }
 
     /**
      * [tipCents] null or 0 records no Tip. It shows at once, a chip tapped while one is saved
@@ -2119,7 +2179,11 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
             id,
             "suggestedTip:$id",
             ahead = { it.copy(finalTotalCentsOverride = null, finalTotalCents = it.serviceTotalCents, tipCents = tipCents) },
-        ) { api.updateAppointmentTotalAndTip(id, overrideCents = null, tipCents = tipCents) }
+        ) {
+            api.updateAppointmentTotalAndTip(id, overrideCents = null, tipCents = tipCents)
+            // Sent after a custom total typed before it: one that failed is not the Stylist's to save any more.
+            failedTexts.forget(id, FailedTexts.Field.FINAL_TOTAL)
+        }
 
     fun deleteAppointment(id: String, onSuccess: () -> Unit) =
         actOnAppointment(id, "deleteAppointment:$id", onSuccess = onSuccess) {

@@ -35,6 +35,9 @@
     <string name="appointment_day_booked">Уже в этот день</string>
     <string name="appointment_day_free">В этот день записей нет</string>
     <string name="appointment_day_free_of_others">Других записей в этот день нет</string>
+    <string name="appointment_early_outcome_title">Запись ещё не началась</string>
+    <string name="appointment_early_outcome_body">Начало: %1$s. Поставить статус «%2$s»?</string>
+    <string name="appointment_early_outcome_confirm">Поставить</string>
     <string name="appointment_end_before_start">Окончание должно быть позже начала.</string>
     <string name="appointment_end_label">Окончание</string>
     <string name="appointment_end_time_skipped">В этот день часы переводят вперёд, и такого времени окончания нет. Выберите другое время.</string>
@@ -134,6 +137,9 @@
     <string name="copy_profile_share_link">Копировать ссылку</string>
     <string name="copy_services_done">Скопировано услуг: %1$d.</string>
     <string name="copy_services_empty">У клиентов этой записи нет завершённых записей с услугами.</string>
+    <string name="copy_services_into_completed_body">Начало: %1$s. Скопировать услуги в эту запись?</string>
+    <string name="copy_services_into_completed_confirm">Скопировать</string>
+    <string name="copy_services_into_completed_title">Запись уже завершена</string>
     <string name="copy_services_latest">Последняя завершённая запись</string>
     <string name="copy_services_running">Копируем услуги…</string>
     <string name="copy_services_source_empty">Ничего не скопировано: в той записи нет услуг для клиентов этой записи.</string>

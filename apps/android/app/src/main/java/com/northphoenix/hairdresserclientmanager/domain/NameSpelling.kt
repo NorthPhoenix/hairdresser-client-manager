@@ -84,7 +84,7 @@ object NameSpelling {
     private const val MAX_SPELLED = 10_000
 
     private fun spell(text: String): String {
-        val folded = Normalizer.normalize(text, Normalizer.Form.NFC).lowercase().replace('ё', 'е').filterNot(Char::isISOControl)
+        val folded = Normalizer.normalize(text, Normalizer.Form.NFC).lowercase().replace('ё', 'е').filterNot(ClientRules::isUnseen)
         val inLatin = buildString { folded.forEach { append(latin[it] ?: it) } }
         val plain = Normalizer.normalize(inLatin, Normalizer.Form.NFD).replace(marks, "").replace(apostrophes, "")
 

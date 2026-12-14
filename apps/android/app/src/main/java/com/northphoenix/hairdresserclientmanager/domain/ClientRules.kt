@@ -28,18 +28,22 @@ object ClientRules {
      * [comparablePhone]. A Client the Stylist has said is someone else ([ClientProfile.distinctFromIds], on
      * either side) is not one, and neither is anyone for a Client without a number. In the order of [clients].
      */
-    fun possibleDuplicates(client: ClientProfile, clients: List<ClientProfile>): List<ClientProfile> {
-        val number = comparablePhone(client.phone)
+    fun possibleDuplicates(client: ClientProfile, clients: List<ClientProfile>): List<ClientProfile> =
+        possibleDuplicates(client.id, client.distinctFromIds, client.phone, clients)
+
+    /** As above, for the Client [clientId] (null for one not saved yet) with the number [phone]. */
+    private fun possibleDuplicates(clientId: String?, distinctFromIds: List<String>?, phone: String, clients: List<ClientProfile>): List<ClientProfile> {
+        val number = comparablePhone(phone)
 
         if (number.isEmpty()) {
             return emptyList()
         }
 
         return clients.filter { other ->
-            other.id != client.id &&
+            other.id != clientId &&
                 comparablePhone(other.phone) == number &&
-                other.id !in client.distinctFromIds.orEmpty() &&
-                client.id !in other.distinctFromIds.orEmpty()
+                other.id !in distinctFromIds.orEmpty() &&
+                (clientId == null || clientId !in other.distinctFromIds.orEmpty())
         }
     }
 
@@ -58,11 +62,11 @@ object ClientRules {
      * Matches by name or by phone. Upper and lower case are the same, and so are "ё" and "е".
      * A name in the other alphabet is also found by its spelling ([NameSpelling.Search]): «Ольга»
      * finds "Olga Smith", and "Olga" finds «Ольга Иванова».
-     * Only a search that is itself a phone number is matched through its digits; any other search
-     * has to be found as typed in the phone.
+     * Only a search that is itself a phone number is matched through its digits, with or without the
+     * number's country code ([phoneForms]); any other search has to be found as typed in the phone.
      */
     fun filter(clients: List<ClientProfile>, search: String): List<ClientProfile> {
-        val query = searchFold(search.trim())
+        val query = searchFold(search).trim()
 
         if (query.isEmpty()) {
             return clients
@@ -80,17 +84,15 @@ object ClientRules {
     }
 
     /**
-     * True when another Client already uses this phone number. Saving is still allowed after a warning.
-     * Numbers are compared by [comparablePhone]. A phone without a digit is no number and never a duplicate.
+     * True when saving [phone] for the Client [editingClientId] (null for a new one) would make them a
+     * possible duplicate of another Client, by the rule of [possibleDuplicates]: another Client uses this
+     * number, and the Stylist has not said that Client is someone else. Saving is still allowed after a
+     * warning. A phone without a digit is no number and never a duplicate.
      */
     fun isDuplicatePhone(clients: List<ClientProfile>, editingClientId: String?, phone: String): Boolean {
-        val number = comparablePhone(phone)
+        val editing = editingClientId?.let { id -> clients.firstOrNull { it.id == id } }
 
-        if (number.isEmpty()) {
-            return false
-        }
-
-        return clients.any { it.id != editingClientId && comparablePhone(it.phone) == number }
+        return possibleDuplicates(editingClientId, editing?.distinctFromIds, phone, clients).isNotEmpty()
     }
 
     /**
@@ -137,22 +139,42 @@ object ClientRules {
 
     /**
      * Text as a search compares it: one spelling of every character, lower case, and "ё" (U+0451) as "е" (U+0435).
-     * Control characters, which a name saved long ago may hold and nobody sees, are left out: the name is found as it reads.
+     * Characters nobody sees are left out, so text is found as it reads: control characters, which a name saved long
+     * ago may hold, and format characters such as the direction marks around a number copied from the phone's
+     * contacts or call log ("\u202A+1 512-555-0100\u202C"), which would keep the paste from being taken for a number.
      */
     private fun searchFold(text: String): String =
-        Normalizer.normalize(text, Normalizer.Form.NFC).lowercase().replace('ё', 'е').filterNot(Char::isISOControl)
+        Normalizer.normalize(text, Normalizer.Form.NFC).lowercase().replace('ё', 'е').filterNot(::isUnseen)
+
+    /**
+     * A control or format character: nothing on the screen shows it. Below U+0600 the only format character is the
+     * soft hyphen, so the Latin and Cyrillic letters of a long list of names are told apart without looking up their
+     * category, which Android asks of ICU one character at a time.
+     */
+    internal fun isUnseen(char: Char): Boolean =
+        char.isISOControl() || (char == '\u00AD' || char.code >= 0x0600) && char.category == CharCategory.FORMAT
 
     /** A search that can only be a phone number: it has a digit, and nothing but digits, spaces and phone punctuation. */
     private fun isPhoneLike(query: String): Boolean =
         query.any(Char::isDigit) &&
             query.all { it.isDigit() || it.isWhitespace() || it in "+()./" || it.category == CharCategory.DASH_PUNCTUATION }
 
-    /** The digits a search may give for this phone: as saved, and for a Russian mobile also after 7 and after 8. */
-    private fun phoneForms(phone: String): List<String> {
+    /**
+     * The digits a search by number may give for this phone: as saved, and with a country code before it when it is
+     * saved without one, the codes [comparablePhone] compares numbers without: 1 before ten digits (a US number:
+     * "(512) 917-4528" is found by "+1 512 917"), and 7 or 8 before a Russian mobile. A search finds the phone when it
+     * is a part of one of them.
+     */
+    fun phoneForms(phone: String): List<String> {
         val digits = searchablePhone(phone)
-        val mobile = russianMobile(digits) ?: return listOf(digits)
+        val mobile = russianMobile(digits)
 
-        return listOf(digits, "7$mobile", "8$mobile")
+        return listOfNotNull(
+            digits,
+            "1$digits".takeIf { digits.length == 10 },
+            mobile?.let { "7$it" },
+            mobile?.let { "8$it" },
+        ).distinct()
     }
 
     /**

@@ -85,7 +85,7 @@ class TimeFormat(val locale: Locale, val zone: ZoneId, private val thisYear: Int
 
     fun time(value: LocalTime): String = time.format(value)
 
-    /** When a reminder went: "19:30" on [now]'s day, "Oct 20, 19:30" on another day. */
+    /** A moment, such as when a reminder went or when an Appointment starts: "19:30" on [now]'s day, "Oct 20, 19:30" on another day. */
     fun stamp(at: Instant, now: Instant): String {
         val moment = at.atZone(zone)
 
@@ -133,6 +133,9 @@ class TimeFormat(val locale: Locale, val zone: ZoneId, private val thisYear: Int
     /** "Oct 8, 2026, 2:00 PM – 3:30 PM", used where the date is not otherwise visible. */
     fun dateAndTimeRange(appointment: Appointment): String =
         mediumDate(zoned(appointment.startsAt).toLocalDate()) + ", " + timeRange(appointment)
+
+    /** "Oct 8, 2:00 PM", and "Oct 8, 2025, 2:00 PM" in another year: a moment with its date, also on today's date. */
+    fun dateAndTime(iso: String): String = shortDate(zoned(iso).toLocalDate()) + ", " + time(iso)
 
     /** Day boundaries as instants, for the `start`/`end` range inputs. */
     fun dayRange(date: LocalDate): Pair<Instant, Instant> =

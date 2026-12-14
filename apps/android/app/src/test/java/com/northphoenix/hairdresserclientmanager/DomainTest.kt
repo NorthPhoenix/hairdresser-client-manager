@@ -205,10 +205,67 @@ class DomainTest {
         assertEquals(listOf("1", "2", "3"), found(clients, "916555"))
         assertEquals(listOf("1", "2"), found(clients, "8 (916) 555-01-01"))
         assertEquals(listOf("3"), found(clients, "+7 916 555 01 02"))
-        // Any other number is found by its own digits only.
+        // Any other number is not found after 7 or 8.
         assertEquals(listOf("4"), found(clients, "1512"))
         assertTrue(found(clients, "8512").isEmpty())
         assertTrue(found(clients, "7512").isEmpty())
+    }
+
+    @Test
+    fun `a number saved without the US country code is found by a search that has it`() {
+        val clients = listOf(
+            client("1", "Form", "(512) 555-0141"),
+            client("2", "Bare", "5125550142"),
+            client("3", "Full", "+1 512 555 0143"),
+            client("4", "Moscow", "+7 916 555-01-01"),
+        )
+
+        // Pasted from a message or the call log.
+        assertEquals(listOf("1"), found(clients, "+15125550141"))
+        assertEquals(listOf("2"), found(clients, "1-512-555-0142"))
+        assertEquals(listOf("1", "2", "3"), found(clients, "+1 512 555"))
+        assertEquals(listOf("1", "2", "3"), found(clients, "1 (512) 555-01"))
+        // Without it, as before; saved with the code or without, a number is found alike.
+        assertEquals(listOf("1", "2", "3"), found(clients, "512 555"))
+        assertEquals(listOf("1", "2", "3"), found(clients, "1512"))
+        // A ten-digit number is not taken for a Russian one.
+        assertTrue(found(clients, "7512555").isEmpty())
+        assertTrue(found(clients, "8512555").isEmpty())
+        // More than ten digits is no US number without its code, as for a possible duplicate.
+        assertTrue(found(listOf(client("5", "Ext", "(512) 555-0144 ext 12")), "+1 512 555").isEmpty())
+        assertEquals(listOf("5"), found(listOf(client("5", "Ext", "(512) 555-0144 ext 12")), "512 555"))
+    }
+
+    @Test
+    fun `every control and format character is unseen, and no letter, digit, space or mark is`() {
+        val unseen = (0..0xFFFF).map(Int::toChar).filter(ClientRules::isUnseen)
+
+        assertEquals((0..0xFFFF).map(Int::toChar).filter { it.isISOControl() || it.category == CharCategory.FORMAT }, unseen)
+        assertTrue('\u00AD' in unseen && '\u200B' in unseen && '\u202A' in unseen && '\uFEFF' in unseen)
+        assertTrue("Ольга Ёлкина Olga Müller 512 é\u0301".none(ClientRules::isUnseen))
+    }
+
+    @Test
+    fun `a number copied with the invisible direction marks around it is searched as a number`() {
+        val clients = listOf(client("1", "Form", "(512) 555-0141"), client("2", "Moscow", "+7 916 555-01-01"))
+
+        assertEquals(listOf("1"), found(clients, "\u202A+1 512-555-0141\u202C"))
+        assertEquals(listOf("2"), found(clients, "\u200E8 916 555-01-01\u200E"))
+        assertEquals(listOf("1"), found(clients, "\u2066(512) 555-0141\u2069"))
+        // Around a name too, and next to a space.
+        assertEquals(listOf("1"), found(clients, " \u202A form\u202C "))
+        assertEquals(2, found(clients, "\u200E").size)
+    }
+
+    @Test
+    fun `a name is found as it reads, whatever invisible characters it or the search holds`() {
+        val clients = listOf(client("1", "Olga Smith"), client("2", "Ol\u00ADga Brown"), client("3", "Анна\u200B Петрова"))
+
+        assertEquals(listOf("1", "2"), found(clients, "olga"))
+        assertEquals(listOf("1", "2"), found(clients, "Ольга"))
+        assertEquals(listOf("1", "2"), found(clients, "\u202AОльга\u202C"))
+        assertEquals(listOf("3"), found(clients, "анна петрова"))
+        assertEquals(listOf("3"), found(clients, "Anna Petrova"))
     }
 
     @Test
@@ -788,6 +845,22 @@ class DomainTest {
         assertEquals("Friday, January 10", TimeFormat(Locale.US, utc).longDay(lastYear))
         assertEquals("Friday, January 10", TimeFormat(Locale.US, utc).dayTitle(lastYear))
         assertEquals("Jan 10", TimeFormat(Locale.US, utc).shortDate(lastYear))
+    }
+
+    @Test
+    fun `a moment with its date names the date also on today's, and the year only in another year`() {
+        val chicago = ZoneId.of("America/Chicago")
+        val english = TimeFormat(Locale.US, chicago, thisYear = 2026, uses24HourClock = false)
+        val russian = TimeFormat(Locale.forLanguageTag("ru"), chicago, thisYear = 2026, uses24HourClock = true)
+        fun String.plain() = replace(Regex("\\p{Zs}"), " ")
+
+        // 15:00 in Chicago on December 12, 2026, whatever the day today is.
+        assertEquals("Dec 12, 3:00 PM", english.dateAndTime("2026-12-12T21:00:00.000Z").plain())
+        assertTrue(russian.dateAndTime("2026-12-12T21:00:00.000Z"), russian.dateAndTime("2026-12-12T21:00:00.000Z").plain().matches(Regex("12 дек\\.?, 15:00")))
+        assertEquals("Jan 16, 2027, 3:00 PM", english.dateAndTime("2027-01-16T21:00:00.000Z").plain())
+        assertTrue(russian.dateAndTime("2027-01-16T21:00:00.000Z"), russian.dateAndTime("2027-01-16T21:00:00.000Z").plain().matches(Regex("16 янв\\.? 2027, 15:00")))
+        // The date and the year are the Stylist's: 9:00 PM on December 31 in Chicago is already January 1, 2027 in UTC.
+        assertEquals("Dec 31, 9:00 PM", english.dateAndTime("2027-01-01T03:00:00.000Z").plain())
     }
 
     @Test

@@ -16,6 +16,9 @@ internal class LatestWins<K, V> {
     /** Whether a value of [key] is on its way: offered, and not yet answered. */
     fun inFlight(key: K): Boolean = key in wanted
 
+    /** The value offered last for [key] while it is [inFlight], also one that is null; [otherwise] when nothing is. */
+    fun latest(key: K, otherwise: V): V = if (key in wanted) wanted.getValue(key) else otherwise
+
     /**
      * Makes [value] the one to end on. Returns true when the caller has to start [send],
      * false when a [send] already running for [key] will pick the value up.
