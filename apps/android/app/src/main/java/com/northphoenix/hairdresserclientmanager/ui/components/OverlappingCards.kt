@@ -1,18 +1,16 @@
 package com.northphoenix.hairdresserclientmanager.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
@@ -25,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,12 +70,7 @@ fun OverlappingCards(block: DayOverlaps.Segment.Overlapping, modifier: Modifier 
             block.appointments.forEachIndexed { index, appointment ->
                 when (index) {
                     0 -> Unit
-                    // Room above and below the pill, so that it sits clear of both cards' text.
-                    1 -> {
-                        Spacer(Modifier.height(6.dp))
-                        Seam(stringResource(R.string.appointment_overlap_seam, shared))
-                        Spacer(Modifier.height(6.dp))
-                    }
+                    1 -> Seam(stringResource(R.string.appointment_overlap_seam, shared))
                     else -> Seam(null)
                 }
                 card(appointment)
@@ -85,49 +79,62 @@ fun OverlappingCards(block: DayOverlaps.Segment.Overlapping, modifier: Modifier 
     }
 }
 
+/** How far the pill reaches into each of the cards beside it: less than their padding, so it stays clear of their text. */
+private val PillReach = 7.dp
+
 /**
- * A dashed line across the block between two cards, with [pill] on it when there is one. It takes
- * no height: the pill reaches over the edges of the cards on both sides, drawn above the card
- * after it.
+ * A dashed line across the block between two cards, with [pill] on it when there is one. The pill
+ * reaches [PillReach] over the edge of the card on either side, drawn above the card after it, and
+ * the seam is as tall as the rest of it: taller when a large font sets the pill on two lines. The
+ * pill takes no taps, so a tap on it opens the card under it as anywhere else on the card.
  */
 @Composable
 private fun Seam(pill: String?) {
     val line = HcmColors.WarningOutline.copy(alpha = 0.7f)
 
-    Box(
-        Modifier
+    Layout(
+        content = { pill?.let { Pill(it) } },
+        modifier = Modifier
             .fillMaxWidth()
-            .height(0.dp)
             .zIndex(1f)
             .drawBehind {
                 val dash = 4.dp.toPx()
+                val y = size.height / 2
 
-                drawLine(line, Offset(0f, 0f), Offset(size.width, 0f), strokeWidth = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash)))
+                drawLine(line, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash)))
             },
-        contentAlignment = Alignment.Center,
-    ) {
-        pill?.let { text ->
-            Surface(
-                Modifier.wrapContentHeight(unbounded = true).padding(horizontal = 16.dp),
-                shape = CircleShape,
-                color = HcmColors.WarningSoft,
-                border = BorderStroke(1.dp, HcmColors.WarningOutline),
-            ) {
-                Row(
-                    Modifier.heightIn(min = 26.dp).padding(horizontal = 11.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Icon(Icons.Rounded.WarningAmber, contentDescription = null, modifier = Modifier.size(15.dp), tint = HcmColors.Warning)
-                    Text(
-                        text,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = HcmColors.Warning,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+    ) { measurables, constraints ->
+        val placeable = measurables.firstOrNull()?.measure(constraints.copy(minWidth = 0, minHeight = 0))
+        val height = ((placeable?.height ?: 0) - PillReach.roundToPx() * 2).coerceAtLeast(0)
+
+        layout(constraints.maxWidth, height) {
+            placeable?.place((constraints.maxWidth - placeable.width) / 2, (height - placeable.height) / 2)
         }
+    }
+}
+
+/** "Overlapping · 2:00 PM – 3:00 PM" in the colours of a warning; on two lines when one does not hold it. */
+@Composable
+private fun Pill(text: String) {
+    val shape = RoundedCornerShape(13.dp)
+
+    Row(
+        Modifier
+            .padding(horizontal = 16.dp)
+            .background(HcmColors.WarningSoft, shape)
+            .border(1.dp, HcmColors.WarningOutline, shape)
+            .heightIn(min = 26.dp)
+            .padding(horizontal = 11.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Icon(Icons.Rounded.WarningAmber, contentDescription = null, modifier = Modifier.size(15.dp), tint = HcmColors.Warning)
+        Text(
+            text,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = HcmColors.Warning,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

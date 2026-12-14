@@ -31,7 +31,8 @@ object DayOverlaps {
         /**
          * [appointments] in the order of the list, from the first that overlaps to the last; one
          * between them that is in none of the overlaps (canceled, say) is in the block too, so that
-         * the block is all of a piece. From [from] to [until] at least two of them are booked at once.
+         * the block is all of a piece. [from] is the first time two of them are booked at once, and
+         * [until] the last; between those there may be a while when they are not.
          */
         data class Overlapping(val appointments: List<Appointment>, val from: Instant, val until: Instant) : Segment {
             override val key: String get() = "overlap-" + appointments.first().id
@@ -39,24 +40,9 @@ object DayOverlaps {
     }
 
     /**
-     * For each Scheduled Appointment of [appointments] that overlaps others of them in a time that
-     * has not ended by [now], those others, in the order of the list. One that overlaps nothing
-     * still to come, or is not Scheduled, has no entry.
-     */
-    fun of(appointments: List<Appointment>, now: Instant): Map<String, List<Appointment>> {
-        val windows = scheduledWindows(appointments)
-
-        return windows
-            .associate { (appointment, window) ->
-                appointment.id to windows.filter { (other, otherWindow) -> other.id != appointment.id && window.sharedAfter(otherWindow, now) != null }.map { it.first }
-            }
-            .filterValues { it.isNotEmpty() }
-    }
-
-    /**
      * [appointments], in their order, cut into the cards that stand alone and the blocks of those
-     * that overlap ([of]): the Appointments that overlap one another, directly or through others,
-     * make one block from the first of them to the last.
+     * that overlap: the Scheduled Appointments that overlap one another in a time that has not
+     * ended by [now], directly or through others, make one block from the first of them to the last.
      */
     fun segments(appointments: List<Appointment>, now: Instant): List<Segment> {
         val windows = scheduledWindows(appointments)
