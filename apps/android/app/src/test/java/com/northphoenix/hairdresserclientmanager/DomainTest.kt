@@ -848,6 +848,22 @@ class DomainTest {
     }
 
     @Test
+    fun `a moment with its date names the date also on today's, and the year only in another year`() {
+        val chicago = ZoneId.of("America/Chicago")
+        val english = TimeFormat(Locale.US, chicago, thisYear = 2026, uses24HourClock = false)
+        val russian = TimeFormat(Locale.forLanguageTag("ru"), chicago, thisYear = 2026, uses24HourClock = true)
+        fun String.plain() = replace(Regex("\\p{Zs}"), " ")
+
+        // 15:00 in Chicago on December 12, 2026, whatever the day today is.
+        assertEquals("Dec 12, 3:00 PM", english.dateAndTime("2026-12-12T21:00:00.000Z").plain())
+        assertTrue(russian.dateAndTime("2026-12-12T21:00:00.000Z"), russian.dateAndTime("2026-12-12T21:00:00.000Z").plain().matches(Regex("12 дек\\.?, 15:00")))
+        assertEquals("Jan 16, 2027, 3:00 PM", english.dateAndTime("2027-01-16T21:00:00.000Z").plain())
+        assertTrue(russian.dateAndTime("2027-01-16T21:00:00.000Z"), russian.dateAndTime("2027-01-16T21:00:00.000Z").plain().matches(Regex("16 янв\\.? 2027, 15:00")))
+        // The date and the year are the Stylist's: 9:00 PM on December 31 in Chicago is already January 1, 2027 in UTC.
+        assertEquals("Dec 31, 9:00 PM", english.dateAndTime("2027-01-01T03:00:00.000Z").plain())
+    }
+
+    @Test
     fun `the Appointment title of a day of another year keeps its year on one line`() {
         val utc = ZoneId.of("UTC")
         val english = TimeFormat(Locale.US, utc, thisYear = 2026)

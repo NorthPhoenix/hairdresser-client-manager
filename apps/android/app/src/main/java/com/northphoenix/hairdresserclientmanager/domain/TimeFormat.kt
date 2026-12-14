@@ -134,6 +134,9 @@ class TimeFormat(val locale: Locale, val zone: ZoneId, private val thisYear: Int
     fun dateAndTimeRange(appointment: Appointment): String =
         mediumDate(zoned(appointment.startsAt).toLocalDate()) + ", " + timeRange(appointment)
 
+    /** "Oct 8, 2:00 PM", and "Oct 8, 2025, 2:00 PM" in another year: a moment with its date, also on today's date. */
+    fun dateAndTime(iso: String): String = shortDate(zoned(iso).toLocalDate()) + ", " + time(iso)
+
     /** Day boundaries as instants, for the `start`/`end` range inputs. */
     fun dayRange(date: LocalDate): Pair<Instant, Instant> =
         date.atStartOfDay(zone).toInstant() to date.plusDays(1).atStartOfDay(zone).toInstant()
