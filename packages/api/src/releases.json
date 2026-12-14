@@ -1,5 +1,18 @@
 [
   {
+    "versionCode": 41,
+    "versionName": "1.39.0",
+    "date": "2026-12-14",
+    "notes": {
+      "ru": [
+        "«Добавить в семью» в профиле клиента без семьи: если у выбранного клиента уже есть семья и роль в ней, поле «Роль в семье» теперь открывается с этой ролью, и роль сохраняется. Раньше поле было пустым, и роль стиралась"
+      ],
+      "en": [
+        "\"Add to family\" on the profile of a Client with no Family: when the Client you pick already has a Family and a role in it, the \"Role in the family\" field now opens with that role and the role is kept. Before, the field opened empty and the role was erased"
+      ]
+    }
+  },
+  {
     "versionCode": 40,
     "versionName": "1.38.0",
     "date": "2026-12-14",
