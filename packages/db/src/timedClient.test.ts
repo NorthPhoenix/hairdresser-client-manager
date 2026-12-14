@@ -75,12 +75,14 @@ describe("TimedClient", () => {
     const failure = refused();
 
     connectingTakes(1, failure);
-    // As apps/web/server/warmDatabase.ts does when the database is away.
+    // As apps/web/server/warmDatabase.ts does when the database is away: 4 connections opened side
+    // by side, and the failure recorded once.
     await traced("db.warm_up", async () => {
-      try {
-        await new TimedClient().connect();
-      } catch (error) {
-        recordError(error, { handled: true, reason: "database_warm_up_failed" });
+      const answers = await Promise.allSettled(Array.from({ length: 4 }, () => new TimedClient().connect()));
+      const failed = answers.find((answer) => answer.status === "rejected");
+
+      if (failed) {
+        recordError(failed.reason, { handled: true, reason: "database_warm_up_failed" });
       }
     });
 
@@ -91,7 +93,7 @@ describe("TimedClient", () => {
       "error.reason": "database_warm_up_failed",
       "error.handled": true,
       "error.count": 1,
-      "db.connect_count": 1
+      "db.connect_count": 4
     });
   });
 

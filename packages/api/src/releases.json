@@ -1,5 +1,18 @@
 [
   {
+    "versionCode": 38,
+    "versionName": "1.36.0",
+    "date": "2026-12-14",
+    "notes": {
+      "ru": [
+        "Пока идёт импорт контактов, кнопка «Добавлено … из …» считает только добавленных клиентов: контакт, который не удалось добавить, в это число не входит"
+      ],
+      "en": [
+        "While contacts are being imported, the \"Added … of …\" button counts only the Clients added: a contact that could not be added is not in that number"
+      ]
+    }
+  },
+  {
     "versionCode": 37,
     "versionName": "1.35.0",
     "date": "2026-12-11",
