@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ButtonDefaults
@@ -63,7 +64,7 @@ val LocalAppointmentMonths = staticCompositionLocalOf<AppointmentMonths> { Appoi
  */
 class NoticeVisuals(
     override val message: String,
-    @StringRes val messageRes: Int,
+    @StringRes @PluralsRes val messageRes: Int,
     val isError: Boolean,
     val args: List<Any> = emptyList(),
     val quantity: Int? = null,
@@ -76,8 +77,8 @@ class NoticeVisuals(
     override val duration = if (isError || actionLabel != null) SnackbarDuration.Long else SnackbarDuration.Short
 }
 
-/** A notice's text. Only a text that was given arguments is formatted: any other is shown exactly as it is written. */
-fun Context.noticeText(@StringRes message: Int, args: List<Any>, quantity: Int? = null): String =
+/** A notice's text. With [quantity], [message] is a `plurals` resource, which is always formatted; any other text only when it was given arguments, else it is shown exactly as it is written. */
+fun Context.noticeText(@StringRes @PluralsRes message: Int, args: List<Any>, quantity: Int? = null): String =
     when {
         quantity != null -> resources.getQuantityString(message, quantity, *args.toTypedArray())
         args.isEmpty() -> getString(message)
