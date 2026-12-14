@@ -14,16 +14,21 @@
   "scripts": {
     "build": "prisma generate && tsc -p tsconfig.json",
     "db:push": "prisma db push",
-    "lint": "prisma validate"
+    "lint": "prisma validate",
+    "test": "vitest run"
   },
   "dependencies": {
+    "@hcm/telemetry": "workspace:*",
     "@prisma/adapter-pg": "latest",
     "@prisma/client": "latest",
-    "dotenv": "latest"
+    "dotenv": "latest",
+    "pg": "^8.16.3"
   },
   "devDependencies": {
     "@types/node": "latest",
+    "@types/pg": "^8.16.0",
     "prisma": "latest",
-    "typescript": "latest"
+    "typescript": "latest",
+    "vitest": "5.1.0"
   }
 }

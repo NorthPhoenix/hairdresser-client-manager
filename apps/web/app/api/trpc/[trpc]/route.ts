@@ -66,7 +66,7 @@ function handler(request: Request) {
           const userId = await signedInUserId(request);
 
           // Signed in, so its procedure uses the database next. The first such request on a new
-          // instance waits for the warm-up while that is under way, and takes its connection.
+          // instance waits for the warm-up while that is under way, and takes its connections.
           if (userId) {
             await untilDatabaseWarmedUp();
           }

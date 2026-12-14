@@ -174,6 +174,8 @@ export function buildEvent(state: EventState, span: RootSpan, serviceName: strin
     "db.operation_count": rollup.dbOperationCount,
     "db.operations": rollup.dbOperations.size > 0 ? Object.fromEntries(rollup.dbOperations) : undefined,
     "db.transaction_count": rollup.dbTransactionCount,
+    "db.connect_count": rollup.dbConnectCount,
+    "db.connect_ms": Math.round(rollup.dbConnectMs * 100) / 100,
     "external.call_count": rollup.externalCallCount,
     "external.call_ms": Math.round(rollup.externalCallMs * 100) / 100,
     "external.slowest_ms": rollup.externalSlowestMs,

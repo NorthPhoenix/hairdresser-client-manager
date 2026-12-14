@@ -116,6 +116,7 @@ import com.northphoenix.hairdresserclientmanager.domain.AppointmentTotals
 import com.northphoenix.hairdresserclientmanager.domain.ClientReminder
 import com.northphoenix.hairdresserclientmanager.domain.ClientVisits
 import com.northphoenix.hairdresserclientmanager.domain.ColorFormulaOffer
+import com.northphoenix.hairdresserclientmanager.domain.EarlyOutcome
 import com.northphoenix.hairdresserclientmanager.domain.MenuPicker
 import com.northphoenix.hairdresserclientmanager.domain.Money
 import com.northphoenix.hairdresserclientmanager.domain.NightStart
@@ -352,6 +353,8 @@ private fun AppointmentDetail(
     var deletingServiceId by rememberSaveable { mutableStateOf<String?>(null) }
     // The Client whose removal from the Appointment is being asked about, by id as well.
     var removingClientId by rememberSaveable { mutableStateOf<String?>(null) }
+    // An outcome tapped before the Appointment's start time, while the screen asks about it (see EarlyOutcome).
+    var earlyOutcome by rememberSaveable { mutableStateOf<AppointmentStatus?>(null) }
     // Null for all but an Appointment that changes at the same moment once left without its primary Client among its Clients.
     val clientsFault = AppointmentClients.fault(appointment)
 
@@ -519,7 +522,13 @@ private fun AppointmentDetail(
                             ChoiceChip(
                                 stringResource(status.label),
                                 selected = appointment.status == status,
-                                onClick = { viewModel.setAppointmentStatus(appointment.id, status) },
+                                onClick = {
+                                    if (EarlyOutcome.asks(appointment, status, Instant.now())) {
+                                        earlyOutcome = status
+                                    } else {
+                                        viewModel.setAppointmentStatus(appointment.id, status)
+                                    }
+                                },
                             )
                         }
                     }
@@ -831,6 +840,13 @@ private fun AppointmentDetail(
             // Asked for when the sheet opens: a list that cannot be loaded says so as a notice too.
             LaunchedEffect(appointment.id, clientIds) { viewModel.loadCopySources(appointment.id, clientIds) }
 
+            // Opened again meanwhile, the sheet shows this copy on its way: it closes with it, as the sheet the copy was made in.
+            val copy = { sourceId: String? -> viewModel.copyServices(appointment.id, sourceId, requestKey, onSuccess = sheets.closerAfterSave(sameAgainToo = true)) }
+            // A copy into a Completed Appointment waits while the sheet asks about it (see AppointmentCopying.asksBeforeCopy),
+            // with the source it was tapped on: none for the latest.
+            var askingCopy by rememberSaveable { mutableStateOf(false) }
+            var askingCopySourceId by rememberSaveable { mutableStateOf<String?>(null) }
+
             CopyServicesSheet(
                 sources = sources.data.orEmpty(),
                 load = sources.state,
@@ -839,9 +855,33 @@ private fun AppointmentDetail(
                 busy = busy,
                 format = format,
                 onDismiss = { sheet = null },
-                // Opened again meanwhile, the sheet shows this copy on its way: it closes with it, as the sheet the copy was made in.
-                onCopy = { sourceId -> viewModel.copyServices(appointment.id, sourceId, requestKey, onSuccess = sheets.closerAfterSave(sameAgainToo = true)) },
+                onCopy = { sourceId ->
+                    if (AppointmentCopying.asksBeforeCopy(appointment)) {
+                        askingCopySourceId = sourceId
+                        askingCopy = true
+                    } else {
+                        copy(sourceId)
+                    }
+                },
             )
+
+            if (askingCopy && !AppointmentCopying.asksBeforeCopy(appointment)) {
+                // No longer Completed by now (a status save that failed, a reload): nothing is left to ask about, also
+                // when it is Completed again later. A source tapped after that copies at once, as into any Appointment not Completed.
+                askingCopy = false
+            } else if (askingCopy) {
+                ConfirmDialog(
+                    title = stringResource(R.string.copy_services_into_completed_title),
+                    // With its date also today: the next visit booked from this one is often at the same time of day.
+                    body = stringResource(R.string.copy_services_into_completed_body, format.dateAndTime(appointment.startsAt)),
+                    confirmText = stringResource(R.string.copy_services_into_completed_confirm),
+                    onConfirm = {
+                        askingCopy = false
+                        copy(askingCopySourceId)
+                    },
+                    onDismiss = { askingCopy = false },
+                )
+            }
         }
         DetailSheet.Edit -> EditAppointmentSheet(
             appointment = appointment,
@@ -963,6 +1003,26 @@ private fun AppointmentDetail(
             }
         }
         null -> Unit
+    }
+
+    earlyOutcome?.let { status ->
+        if (appointment.status == status) {
+            // Given that status elsewhere by now (another device, a reload): nothing is left to ask. A start
+            // time that comes while it asks leaves it open: closing under a finger on its button would drop
+            // the tap onto the screen below, and setting the status then is right anyway.
+            earlyOutcome = null
+        } else {
+            ConfirmDialog(
+                title = stringResource(R.string.appointment_early_outcome_title),
+                body = stringResource(R.string.appointment_early_outcome_body, format.stamp(Instant.parse(appointment.startsAt), now), stringResource(status.label)),
+                confirmText = stringResource(R.string.appointment_early_outcome_confirm),
+                onConfirm = {
+                    earlyOutcome = null
+                    viewModel.setAppointmentStatus(appointment.id, status)
+                },
+                onDismiss = { earlyOutcome = null },
+            )
+        }
     }
 
     if (confirmDelete) {

@@ -1,5 +1,67 @@
 [
   {
+    "versionCode": 39,
+    "versionName": "1.37.0",
+    "date": "2026-12-14",
+    "notes": {
+      "ru": [
+        "Если на экране записи, которая ещё не началась, нажать «Завершена» или «Неявка», приложение сначала спросит, показав дату и время начала: так статус не поставится по ошибке на следующую запись",
+        "Копирование услуг в уже завершённую запись тоже сначала спрашивает, с датой и временем начала: так услуги не попадут по ошибке в прошедший визит"
+      ],
+      "en": [
+        "Tapping Completed or No-show on an Appointment that has not started yet now asks first, showing when it starts, so a status is not set on the next booking by mistake",
+        "Copying Services into an Appointment that is already completed also asks first, showing when it starts, so Services do not land on a past visit by mistake"
+      ]
+    }
+  },
+  {
+    "versionCode": 38,
+    "versionName": "1.36.0",
+    "date": "2026-12-14",
+    "notes": {
+      "ru": [
+        "Пока идёт импорт контактов, кнопка «Добавлено … из …» считает только добавленных клиентов: контакт, который не удалось добавить, в это число не входит"
+      ],
+      "en": [
+        "While contacts are being imported, the \"Added … of …\" button counts only the Clients added: a contact that could not be added is not in that number"
+      ]
+    }
+  },
+  {
+    "versionCode": 37,
+    "versionName": "1.35.0",
+    "date": "2026-12-11",
+    "notes": {
+      "ru": [
+        "Контакт, отправленный в приложение через «Поделиться» → «Новый клиент», открывается в уже открытом приложении, а не во второй его копии: «Назад» возвращает к прежнему экрану",
+        "При отправке контакта в «Новый клиент» теперь читается и карточка контакта, сохранённая программой на Windows, а номер, написанный сразу после «Тел:», переносится целиком, с кодом страны"
+      ],
+      "en": [
+        "A contact shared to the app with Share → New Client opens in the app that is already open, not in a second copy of it: Back returns to the screen you were on",
+        "Sharing a contact to New Client now also reads a contact card saved by a Windows program, and a number written right after \"Tel:\" comes over whole, with its country code"
+      ]
+    }
+  },
+  {
+    "versionCode": 36,
+    "versionName": "1.34.0",
+    "date": "2026-12-07",
+    "notes": {
+      "ru": [
+        "Если календарь телефона подключить заново, события прошедших визитов в нём остаются, а не удаляются",
+        "Заметка или своя сумма, которые не сохранились из-за связи уже после выхода с экрана записи, возвращаются в своё поле: их можно сохранить ещё раз",
+        "Поиск клиента по номеру с кодом страны (+1 512 …) находит и тех, у кого номер записан без него",
+        "Окно, открытое, пока сохранялось другое (например, формула во время сохранения цены), больше не закрывается само, когда приходит ответ на первое сохранение"
+      ],
+      "en": [
+        "Connecting the phone's calendar again keeps the events of past visits instead of deleting them",
+        "A note or custom total whose save failed after leaving the Appointment screen comes back into its field, ready to save again",
+        "Searching for a Client by a number with the country code (+1 512 …) also finds Clients whose number is saved without it",
+        "A sheet opened while another one was saving (say, a formula while a price saved) no longer closes by itself when the first save is answered"
+      ]
+    }
+  },
+  {
     "versionCode": 35,
     "versionName": "1.33.0",
     "date": "2026-12-04",
