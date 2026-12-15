@@ -2043,6 +2043,10 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
         ) {
             val saved = api.updateAppointmentTimeAndPlace(id, times?.startsAt, times?.endsAt, locationType, ownAddress?.trim().orEmpty(), saveAddressToClient)
 
+            // A Client given the typed address has it in the Client list, on their profile and in the
+            // booking form now, before the reload: also when that fails, and the Client form's next
+            // save is not refused as made on an older Client.
+            saved.savedClient?.let(clientReads::saved)
             travelFee = saved.travelFee
             updateLoaded(id) { it.withTimeAndPlace(saved).withTravelFee(saved.travelFee) }
             // An answer to times that were not sent names no overlap, and says nothing about the one there may be.

@@ -1436,7 +1436,11 @@ export const appointmentRouter = createTRPCRouter({
       ...toDescribedOutput(updatedAppointment),
       conflicts: conflicts.map(toAppointmentOutput),
       // The Services the Travel Fee added or removed, for the app to say so and offer to undo it.
-      travelFee
+      travelFee,
+      // The primary Client, when this save gave them the typed address, as the Client list states
+      // them: in the app's list at once, also when the app's read of the list after the save fails.
+      // Null otherwise. Not `client`, which next to the Appointment's own fields would read as its Client.
+      savedClient: addressSavedToClient ? await findListedClient(ctx.db, ctx.stylist.id, primaryClientId) : null
     };
   }),
   addService: stylistTransactionProcedure.input(appointmentServiceInput).mutation(async ({ ctx, input }) => {
