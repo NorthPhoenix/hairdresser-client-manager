@@ -1875,6 +1875,9 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
         ).also {
             // The notice only says that there is an overlap. The Appointment's own screen names it, until dismissed.
             overlaps.answered(it.appointment.id, it.conflicts)
+            // A Client created inline, or given the typed address, is in the Client list and in every picker
+            // now, before the reload: «Записать снова» on the new Appointment finds them also when that fails.
+            it.client?.let(clientReads::saved)
         }
     }
 
