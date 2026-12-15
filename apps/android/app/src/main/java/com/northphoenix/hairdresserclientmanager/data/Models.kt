@@ -310,6 +310,12 @@ data class CreateAppointmentResult(
     val appointment: Appointment,
     val conflicts: List<Appointment> = emptyList(),
     val travelFee: TravelFeeChange = TravelFeeChange(),
+    /**
+     * The primary Client as the Client list states them, when the creation made them (a Client
+     * created inline) or saved the typed address to them. Null when it did neither, and from a
+     * server older than this answer.
+     */
+    val client: ClientProfile? = null,
 )
 
 /**

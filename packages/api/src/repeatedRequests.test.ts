@@ -94,6 +94,9 @@ function createMemoryDb() {
           ? {
               id: where.id,
               language: "en",
+              createdAt,
+              updatedAt: createdAt,
+              ...rows.clients.find((row) => row.id === where.id),
               address: rows.clients.find((row) => row.id === where.id)?.address ?? "",
               profileShares: rows.shares.filter((share) => share.clientId === where.id && !share.revokedAt)
             }
@@ -292,6 +295,9 @@ describe("a creating request that is sent again", () => {
     expect(second.appointment.id).toBe(first.appointment.id);
     expect(first.conflicts.map((conflict) => conflict.id)).toEqual(["appointment_other"]);
     expect(second.conflicts.map((conflict) => conflict.id)).toEqual(["appointment_other"]);
+    // The Client the first call created, for the app's Client list, in the answer sent again too.
+    expect(first.client).toMatchObject({ id: rows.clients[0]?.id, name: "Walk-in", phone: "", address: "" });
+    expect(second.client).toEqual(first.client);
   });
 
   it("creates one Appointment when two identical requests arrive together", async () => {
@@ -776,9 +782,39 @@ describe("a request key that comes again with other values", () => {
 
     expect(rows.clients.map((client) => client.address)).toEqual(["7 Home St"]);
     expect(rows.appointments[0]).toMatchObject({ locationAddress: "7 Home St", locationAddressIsCustom: false });
-    await expect(caller.appointment.create(input)).resolves.toMatchObject({ appointment: { id: first.appointment.id } });
+    // The new Client comes back with the address the call saved, for the app's Client list.
+    expect(first.client).toMatchObject({ id: rows.clients[0]?.id, name: "Walk-in", address: "7 Home St" });
+    await expect(caller.appointment.create(input)).resolves.toMatchObject({ appointment: { id: first.appointment.id }, client: first.client });
     await expect(caller.appointment.create({ ...input, customLocationAddress: "9 Other St" })).rejects.toMatchObject(carriedOutOtherwise);
     expect(rows.appointments).toHaveLength(1);
+  });
+
+  it("answers the Appointment sent again for a Client from the list with that Client only when the first call saved the typed address to them", async () => {
+    // The Client had no address and the Stylist asked to save it; had one already; was not asked.
+    for (const [address, saveAddressToClient, saved] of [
+      ["", true, true],
+      ["5 Old St", true, false],
+      ["", false, false]
+    ] as const) {
+      const { caller, rows } = createMemoryDb();
+
+      rows.clients.push({ id: "client_1", name: "Anna", address });
+
+      const input = {
+        primaryClientId: "client_1",
+        startsAt: startsAt.toISOString(),
+        locationType: "atHome" as const,
+        customLocationAddress: "7 Home St",
+        saveAddressToClient,
+        requestKey
+      };
+      const first = await caller.appointment.create(input);
+      const second = await caller.appointment.create(input);
+
+      expect(rows.appointments).toHaveLength(1);
+      expect(first.client).toEqual(saved ? expect.objectContaining({ id: "client_1", address: "7 Home St" }) : null);
+      expect(second.client).toEqual(first.client);
+    }
   });
 
   it("refuses the corrected Service", async () => {

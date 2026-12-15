@@ -429,6 +429,23 @@ const listedClient = {
   ...distinctPairs
 } as const;
 
+/**
+ * A Client of [stylistId] as the list states them, for the answer to a change made outside the
+ * Client form that created or changed one: the app puts them into its list at once, without
+ * waiting for its next read of the list (which may fail). Null when there is no such Client.
+ */
+export async function findListedClient(db: Db, stylistId: string, id: string) {
+  const client = await db.client.findFirst({
+    where: {
+      id,
+      stylistId
+    },
+    include: listedClient
+  });
+
+  return client ? toClientOutput(client) : null;
+}
+
 /** The kept Client of a merge as the list states a Client. */
 async function loadMergedClient(db: Db, id: string) {
   const client = await db.client.findUniqueOrThrow({

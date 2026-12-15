@@ -4,6 +4,7 @@ import com.northphoenix.hairdresserclientmanager.data.ApiException
 import com.northphoenix.hairdresserclientmanager.data.AppointmentService
 import com.northphoenix.hairdresserclientmanager.data.HcmApi
 import com.northphoenix.hairdresserclientmanager.data.AppointmentStatus
+import com.northphoenix.hairdresserclientmanager.data.ClientProfile
 import com.northphoenix.hairdresserclientmanager.data.Language
 import com.northphoenix.hairdresserclientmanager.data.LocationType
 import com.northphoenix.hairdresserclientmanager.data.PhotoCategory
@@ -749,6 +750,27 @@ class ApiClientTest {
             """{"primaryClientId":"c1","additionalClientIds":[],"startsAt":"2026-10-21T20:00:00Z","locationType":"atHome","customLocationAddress":"1 Lost Lane","saveAddressToClient":true,"requestKey":"k1"}""",
             server.takeRequest().body?.utf8(),
         )
+    }
+
+    @Test
+    fun `a creation's answer brings the Client it made as the list states them, and an older server's none`() = runTest {
+        val appointment = """{"id":"a1","primaryClientId":"c9","primaryClientName":"Walk-in","startsAt":"2026-10-10T18:31:00.000Z","status":"scheduled","locationType":"inSalon"}"""
+        val made =
+            """{"id":"c9","stylistId":"s1","name":"Walk-in","language":"en","phone":"","email":"","address":"","note":"","referredById":null,"referredByName":null,""" +
+                """"familyId":null,"familyRole":"","createdAt":"2026-10-10T18:31:00.000Z","updatedAt":"2026-10-10T18:31:00.000Z","activeProfileShare":null,"distinctFromIds":[]}"""
+        val startsAt = Instant.parse("2026-10-10T18:31:00Z")
+
+        enqueue("""{"result":{"data":{"appointment":$appointment,"conflicts":[],"travelFee":{"added":[],"removed":[]},"client":$made}}}""")
+        enqueue("""{"result":{"data":{"appointment":$appointment,"conflicts":[],"travelFee":{"added":[],"removed":[]},"client":null}}}""")
+        enqueue("""{"result":{"data":{"appointment":$appointment,"conflicts":[]}}}""")
+
+        val inline = api.createAppointment(null, emptyList(), "Walk-in", startsAt, null, LocationType.IN_SALON, null, "k1").client
+        val picked = api.createAppointment("c1", emptyList(), null, startsAt, null, LocationType.IN_SALON, null, "k2").client
+        val older = api.createAppointment(null, emptyList(), "Walk-in", startsAt, null, LocationType.IN_SALON, null, "k3").client
+
+        assertEquals(ClientProfile(id = "c9", name = "Walk-in", language = Language.EN, updatedAt = "2026-10-10T18:31:00.000Z", distinctFromIds = emptyList()), inline)
+        assertNull(picked)
+        assertNull(older)
     }
 
     @Test
