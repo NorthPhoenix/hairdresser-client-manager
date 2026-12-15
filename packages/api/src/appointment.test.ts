@@ -3578,4 +3578,41 @@ describe("an at-home address typed for a primary Client who has none", () => {
     await noAddress.caller.appointment.update({ id: "appointment_1", startsAt, saveAddressToClient: true });
     expect(noAddress.clientUpdate).not.toHaveBeenCalled();
   });
+
+  it("comes back in Edit Appointment's answer with the Client it was given to, as the Client list states them", async () => {
+    const { caller, clientFindFirst } = createAddressCaller("");
+
+    await expect(
+      caller.appointment.update({ id: "appointment_1", locationType: "atHome", customLocationAddress: "12 Elm St", saveAddressToClient: true })
+    ).resolves.toMatchObject({
+      savedClient: { id: "client_1", name: "Anna", address: "12 Elm St", activeProfileShare: null, distinctFromIds: [] }
+    });
+    // Read as the list reads its Clients, once the address is saved, and only among the Stylist's.
+    expect(clientFindFirst).toHaveBeenLastCalledWith({
+      where: { id: "client_1", stylistId: "stylist_1" },
+      include: expect.objectContaining({ profileShares: expect.anything(), referredBy: expect.anything() })
+    });
+  });
+
+  it("comes back with no Client from an edit that left its Client as the list has them", async () => {
+    const edits = [
+      // The Client has an address of their own, which they keep.
+      { address: "10 Client St", input: { locationType: "atHome", customLocationAddress: "12 Elm St", saveAddressToClient: true } },
+      // Not asked, or asked by an older app that does not send it.
+      { address: "", input: { locationType: "atHome", customLocationAddress: "12 Elm St", saveAddressToClient: false } },
+      { address: "", input: { locationType: "atHome", customLocationAddress: "12 Elm St" } },
+      // At the Client's own address, a time alone, an outcome.
+      { address: "", input: { locationType: "atHome", customLocationAddress: "", saveAddressToClient: true } },
+      { address: "", input: { startsAt, saveAddressToClient: true } },
+      { address: "", input: { status: "completed" } }
+    ] as const;
+
+    for (const { address, input } of edits) {
+      const { caller, clientFindFirst } = createAddressCaller(address);
+
+      await expect(caller.appointment.update({ id: "appointment_1", ...input })).resolves.toMatchObject({ savedClient: null });
+      // No read of the Client as the list states them.
+      expect(clientFindFirst.mock.calls.filter(([query]) => "include" in query)).toEqual([]);
+    }
+  });
 });

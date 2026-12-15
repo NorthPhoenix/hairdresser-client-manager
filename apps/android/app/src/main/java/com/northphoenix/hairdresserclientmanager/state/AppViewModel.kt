@@ -1877,7 +1877,7 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
             overlaps.answered(it.appointment.id, it.conflicts)
             // A Client created inline, or given the typed address, is in the Client list and in every picker
             // now, before the reload: «Записать снова» on the new Appointment finds them also when that fails.
-            it.client?.let(clientReads::saved)
+            it.client?.let(::savedWithAppointment)
         }
     }
 
@@ -1999,6 +1999,16 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
     }
 
     /**
+     * A Client that an Appointment's save created or gave the typed address to, as the server
+     * answered with them: in the Client list, every picker and every Appointment on screen now, as
+     * after a save in the Client form, so that none of them waits for the reload after the save.
+     */
+    private fun savedWithAppointment(client: ClientProfile) {
+        clientReads.saved(client)
+        appointmentReads.clientSaved(client)
+    }
+
+    /**
      * Edit Appointment: saves the day, the times and the place of an Appointment. [times] is null
      * when the Stylist left them as they were, and they are then not sent; so is [locationType] for
      * a place that is kept ([AppointmentDraft.keepsPlace]). [ownAddress] is the at-home address the
@@ -2043,6 +2053,11 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
         ) {
             val saved = api.updateAppointmentTimeAndPlace(id, times?.startsAt, times?.endsAt, locationType, ownAddress?.trim().orEmpty(), saveAddressToClient)
 
+            // A Client given the typed address has it in the Client list, on their profile, in Appointment
+            // Creation and on their Appointments now, before the reload: also when that fails, so that
+            // Edit Appointment does not ask for it again, and the Client form's next save is not refused
+            // as made on an older Client.
+            saved.savedClient?.let(::savedWithAppointment)
             travelFee = saved.travelFee
             updateLoaded(id) { it.withTimeAndPlace(saved).withTravelFee(saved.travelFee) }
             // An answer to times that were not sent names no overlap, and says nothing about the one there may be.

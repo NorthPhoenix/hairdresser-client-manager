@@ -774,6 +774,27 @@ class ApiClientTest {
     }
 
     @Test
+    fun `an edit's answer brings the Client it gave the address to as the list states them, and an older server's none`() = runTest {
+        val given =
+            """{"id":"c1","stylistId":"s1","name":"Anna","language":"en","phone":"","email":"","address":"1 Lost Lane","note":"","referredById":null,"referredByName":null,""" +
+                """"familyId":null,"familyRole":"","createdAt":"2026-10-10T18:31:00.000Z","updatedAt":"2026-10-21T20:00:00.000Z","activeProfileShare":null,"distinctFromIds":[]}"""
+        enqueue("""{"result":{"data":${updated.dropLast(1)},"savedClient":$given}}}""")
+        enqueue("""{"result":{"data":${updated.dropLast(1)},"savedClient":null}}}""")
+        enqueue("""{"result":{"data":$updated}}""")
+
+        val saved = api.updateAppointmentTimeAndPlace("a1", null, null, LocationType.AT_HOME, "1 Lost Lane", saveAddressToClient = true).savedClient
+        val kept = api.updateAppointmentTimeAndPlace("a1", null, null, LocationType.AT_HOME, "1 Lost Lane", saveAddressToClient = true).savedClient
+        val older = api.updateAppointmentTimeAndPlace("a1", null, null, LocationType.AT_HOME, "1 Lost Lane", saveAddressToClient = true).savedClient
+
+        assertEquals(
+            ClientProfile(id = "c1", name = "Anna", language = Language.EN, address = "1 Lost Lane", updatedAt = "2026-10-21T20:00:00.000Z", distinctFromIds = emptyList()),
+            saved,
+        )
+        assertNull(kept)
+        assertNull(older)
+    }
+
+    @Test
     fun `an edit of the place alone sends no times, and at home an empty address for the primary Client's`() = runTest {
         enqueue("""{"result":{"data":$updated}}""")
 

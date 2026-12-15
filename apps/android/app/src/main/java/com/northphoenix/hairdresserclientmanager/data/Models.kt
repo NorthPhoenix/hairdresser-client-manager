@@ -303,6 +303,11 @@ data class UpdatedAppointment(
     val mapUrl: String? = null,
     val conflicts: List<Appointment> = emptyList(),
     val travelFee: TravelFeeChange = TravelFeeChange(),
+    /**
+     * The primary Client as the Client list states them, when the edit saved the typed address to
+     * them. Null when it did not, and from a server older than this answer.
+     */
+    val savedClient: ClientProfile? = null,
 )
 
 @Serializable
