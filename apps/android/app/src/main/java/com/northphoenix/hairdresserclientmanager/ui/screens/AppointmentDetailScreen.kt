@@ -253,7 +253,7 @@ internal sealed interface DetailSheet {
 }
 
 /**
- * Everything about one Appointment: outcome, Clients, Services with Color Formulas, totals, photos and note.
+ * Everything about one Appointment: Clients, Services with Color Formulas, totals, outcome, photos and note.
  * [justCreated]: the form has just created it, so the screen opens with the sheet that adds Services
  * ([AppointmentDraft.opensAddingServices]). [onOpened] is called once the screen has opened with or without it,
  * so that it is not opened again.
@@ -519,28 +519,6 @@ private fun AppointmentDetail(
                 }
             }
 
-            // --- outcome ---
-            HcmCard {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(stringResource(R.string.appointment_status_label), style = MaterialTheme.typography.headlineSmall)
-                    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AppointmentStatus.entries.forEach { status ->
-                            ChoiceChip(
-                                stringResource(status.label),
-                                selected = appointment.status == status,
-                                onClick = {
-                                    if (EarlyOutcome.asks(appointment, status, Instant.now())) {
-                                        earlyOutcome = status
-                                    } else {
-                                        viewModel.setAppointmentStatus(appointment.id, status)
-                                    }
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-
             // --- clients ---
             clientsFault?.let { fault ->
                 ClientsFaultWarning(
@@ -682,6 +660,30 @@ private fun AppointmentDetail(
                     tipRefusals.edit().putStringSet("appointments", tipRefused).apply()
                 },
             )
+
+            // --- outcome ---
+            // Under the price and the Tip: an Appointment is most often marked completed once its Services, price and Tip
+            // are right, so the outcome comes after them. The status chip at the top still says how it stands.
+            HcmCard {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.appointment_status_label), style = MaterialTheme.typography.headlineSmall)
+                    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppointmentStatus.entries.forEach { status ->
+                            ChoiceChip(
+                                stringResource(status.label),
+                                selected = appointment.status == status,
+                                onClick = {
+                                    if (EarlyOutcome.asks(appointment, status, Instant.now())) {
+                                        earlyOutcome = status
+                                    } else {
+                                        viewModel.setAppointmentStatus(appointment.id, status)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
 
             // --- photos ---
             HcmCard {
