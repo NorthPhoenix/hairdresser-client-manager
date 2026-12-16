@@ -51,5 +51,13 @@ object ClientRowVisits {
             ?: Line.None
     }
 
+    /**
+     * The latest start, after [since] and at or before [now], of the next Appointments these [dates]
+     * name: one of them has started since then, so its Client may have another Appointment ahead,
+     * which an answer of one next Appointment per Client could not name. Null when none has.
+     */
+    fun startedNext(dates: List<ClientVisitDates>, since: Instant, now: Instant): Instant? =
+        dates.mapNotNull { it.nextAppointmentAt?.let(::parse) }.filter { it.isAfter(since) && !it.isAfter(now) }.maxOrNull()
+
     private fun parse(iso: String): Instant? = runCatching { Instant.parse(iso) }.getOrNull()
 }
