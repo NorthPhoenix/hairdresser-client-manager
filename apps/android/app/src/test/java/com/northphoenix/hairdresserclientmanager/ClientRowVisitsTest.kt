@@ -8,6 +8,7 @@ import com.northphoenix.hairdresserclientmanager.domain.ClientRowVisits.Line
 import com.northphoenix.hairdresserclientmanager.domain.ClientVisits.Span
 import com.northphoenix.hairdresserclientmanager.domain.ClientVisits.SpanUnit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
@@ -70,6 +71,50 @@ class ClientRowVisitsTest {
     @Test
     fun aDateThatCannotBeReadIsLeftOut() {
         assertEquals(Line.None, ClientRowVisits.line(dates(last = "soon", next = "later"), now, chicago))
+    }
+
+    // 15:00 in Chicago today: the list came into view then.
+    private val inViewSince = Instant.parse("2026-11-08T21:00:00Z")
+
+    @Test
+    fun theLatestNextAppointmentThatHasStartedIsFound() {
+        val answer = listOf(
+            // 17:00 and 16:00 in Chicago today: both have started since the list came into view.
+            ClientVisitDates("anna", lastVisitAt = null, nextAppointmentAt = "2026-11-08T23:00:00Z"),
+            ClientVisitDates("boris", lastVisitAt = "2026-11-03T20:00:00Z", nextAppointmentAt = "2026-11-08T22:00:00Z"),
+            ClientVisitDates("vera", lastVisitAt = null, nextAppointmentAt = "2026-11-20T23:00:00Z"),
+            ClientVisitDates("gleb", lastVisitAt = "2026-11-03T20:00:00Z", nextAppointmentAt = null),
+        )
+
+        assertEquals(Instant.parse("2026-11-08T23:00:00Z"), ClientRowVisits.startedNext(answer, inViewSince, now))
+    }
+
+    @Test
+    fun anAppointmentStartingNowHasStartedAsTheRowSaysIt() {
+        val starting = dates(next = "2026-11-09T00:00:00Z")
+
+        assertEquals(now, ClientRowVisits.startedNext(listOf(starting), inViewSince, now))
+        assertEquals(Line.None, ClientRowVisits.line(starting, now, chicago))
+    }
+
+    @Test
+    fun anAppointmentThatHadStartedWhenTheListCameIntoViewIsNotFound() {
+        // 14:00 and 15:00 in Chicago: the dates were read when the list came into view at 15:00.
+        val before = listOf(dates(next = "2026-11-08T20:00:00Z"), dates(next = "2026-11-08T21:00:00Z"))
+
+        assertNull(ClientRowVisits.startedNext(before, inViewSince, now))
+        // One a second later has started while it was in view.
+        assertEquals(
+            Instant.parse("2026-11-08T21:00:01Z"),
+            ClientRowVisits.startedNext(before + dates(next = "2026-11-08T21:00:01Z"), inViewSince, now),
+        )
+    }
+
+    @Test
+    fun nothingHasStartedWhileEveryNextAppointmentIsAhead() {
+        assertNull(ClientRowVisits.startedNext(listOf(dates(next = "2026-11-20T23:00:00Z"), dates(last = "2026-11-03T20:00:00Z")), inViewSince, now))
+        assertNull(ClientRowVisits.startedNext(listOf(dates(next = "later")), inViewSince, now))
+        assertNull(ClientRowVisits.startedNext(emptyList(), inViewSince, now))
     }
 
     @Test
