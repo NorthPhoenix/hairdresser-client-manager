@@ -68,6 +68,15 @@ const clientListInput = z.object({
   search: text(textLimits.name).optional()
 }).optional();
 
+// Where in the app a save of a Client comes from, and how the Client form got its details: typed
+// (`form`), with a contact shared to the app (`form_shared`) or picked from the phone's contacts
+// (`form_picked`) copied in, the list of the phone's contacts to tick (`contact_list_import`), or a Client made
+// from just a name for a Family (`family_member`) or an Appointment (`appointment_client`), or the
+// Client Profile's offer of a Referrer, taken (`profile_referrer`).
+const clientSaveSources = ["form", "form_shared", "form_picked", "contact_list_import", "family_member", "appointment_client", "profile_referrer"] as const;
+
+const contactFieldNames = ["name", "phone", "email", "address"] as const;
+
 const clientSaveInput = z.object({
   id: z.string().optional(),
   name: nameText,
@@ -82,7 +91,12 @@ const clientSaveInput = z.object({
   // With an id: the updatedAt of the Client the form was loaded from.
   expectedUpdatedAt: expectedUpdatedAt.optional(),
   // Without an id: see requestKey.
-  requestKey: requestKey.optional()
+  requestKey: requestKey.optional(),
+  // For the request's event only, never stored (see clientSaveSources). Older apps send neither,
+  // and a value this server does not know is dropped: it never refuses a save.
+  source: z.enum(clientSaveSources).optional().catch(undefined),
+  // With a contact copied into the form: the details that hold what it put there, by name.
+  contactFields: z.array(z.enum(contactFieldNames)).max(contactFieldNames.length).optional().catch(undefined)
 });
 
 const clientDeleteInput = z.object({
@@ -808,7 +822,9 @@ export const clientRouter = createTRPCRouter({
       "client.language_source": input.language ? "sent" : "stylist",
       "client.has_request_key": Boolean(input.requestKey),
       "client.has_expected_updated_at": Boolean(input.expectedUpdatedAt),
-      "client.referred_by_id": referredById ?? undefined
+      "client.referred_by_id": referredById ?? undefined,
+      "client.source": input.source,
+      "client.contact_fields": input.contactFields ? [...new Set(input.contactFields)] : undefined
     }));
     annotateClientDetails(data);
 

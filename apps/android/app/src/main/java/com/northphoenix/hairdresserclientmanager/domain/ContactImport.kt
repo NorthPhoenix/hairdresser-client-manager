@@ -1,5 +1,7 @@
 package com.northphoenix.hairdresserclientmanager.domain
 
+import com.northphoenix.hairdresserclientmanager.data.ClientSaveSource
+
 /**
  * Raw details read from one device contact. [fullName] is the name the contact is saved under;
  * a contact saved without one has none, whatever Android lists it under.
@@ -42,6 +44,40 @@ data class ContactFields(val name: String = "", val phone: String = "", val emai
  * into them, and [after], as the import left them.
  */
 data class CopiedContact(val before: ContactFields, val after: ContactFields)
+
+/** Where a contact copied into the Client form came from. */
+enum class ContactOrigin {
+    /** Shared to the app from another one. */
+    SHARED,
+
+    /** Picked from the phone's contacts («Импорт из контактов»). */
+    PICKED,
+}
+
+/** A field of [ContactFields], by the name a save's event knows it by. */
+enum class ContactField(val wire: String) {
+    NAME("name"),
+    PHONE("phone"),
+    EMAIL("email"),
+    ADDRESS("address"),
+    ;
+
+    fun of(fields: ContactFields): String =
+        when (this) {
+            NAME -> fields.name
+            PHONE -> fields.phone
+            EMAIL -> fields.email
+            ADDRESS -> fields.address
+        }
+
+    /** Whether [a] and [b] are saved as the same: one line each, trimmed, a US phone number in the one form a save stores. */
+    fun same(a: String, b: String): Boolean =
+        when (this) {
+            PHONE -> PhoneFormat.display(OneLine.clean(a)) == PhoneFormat.display(OneLine.clean(b))
+            NAME -> OneLine.clean(a) == OneLine.clean(b)
+            EMAIL, ADDRESS -> a.trim() == b.trim()
+        }
+}
 
 object ContactImport {
     private fun clean(value: String?): String? = value?.trim()?.takeIf { it.isNotEmpty() }
@@ -94,6 +130,29 @@ object ContactImport {
             ),
         )
     }
+
+    /**
+     * Where a save of the Client form comes from: [last] is the Contact Import made since the form was opened or last
+     * saved, if any, and [origin] where its contact came from.
+     */
+    fun saveSource(last: CopiedContact?, origin: ContactOrigin?): ClientSaveSource =
+        when (origin.takeIf { last != null }) {
+            ContactOrigin.SHARED -> ClientSaveSource.FORM_SHARED
+            ContactOrigin.PICKED -> ClientSaveSource.FORM_PICKED
+            null -> ClientSaveSource.FORM
+        }
+
+    /**
+     * The fields of [form] that hold what [last] put there: the import changed them, and they are saved as it left them.
+     * Null when no Contact Import was made since the form was opened or last saved. For the save's event only, which
+     * tells whether the details of a new or fixed Client came from a contact or were typed.
+     */
+    fun keptFields(form: ContactFields, last: CopiedContact?): List<ContactField>? =
+        last?.let { copied ->
+            ContactField.entries.filter { field ->
+                !field.same(field.of(copied.after), field.of(copied.before)) && field.same(field.of(form), field.of(copied.after))
+            }
+        }
 
     /**
      * Whether the Stylist is asked before the contact is copied into the Client Profile form.

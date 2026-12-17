@@ -112,6 +112,7 @@ import com.northphoenix.hairdresserclientmanager.domain.PhoneFormat
 import com.northphoenix.hairdresserclientmanager.domain.ClientRules
 import com.northphoenix.hairdresserclientmanager.domain.ContactFields
 import com.northphoenix.hairdresserclientmanager.domain.ContactImport
+import com.northphoenix.hairdresserclientmanager.domain.ContactOrigin
 import com.northphoenix.hairdresserclientmanager.domain.CopiedContact
 import com.northphoenix.hairdresserclientmanager.domain.ImportedContact
 import com.northphoenix.hairdresserclientmanager.domain.ChangedElsewhere
@@ -237,6 +238,8 @@ fun ClientEditorScreen(
     var emailRefusals by remember { mutableIntStateOf(0) }
     // The Contact Import made since the last save: the next one takes its place (see ContactImport.copy).
     var lastImport by rememberSaveable(stateSaver = CopiedContactSaver) { mutableStateOf<CopiedContact?>(null) }
+    // Where its contact came from: the save's event tells a shared contact from a picked one.
+    var lastImportOrigin by rememberSaveable { mutableStateOf<ContactOrigin?>(null) }
     var dialog by remember { mutableStateOf<ClientDialog?>(null) }
     var pendingImport by remember { mutableStateOf<ImportedContact?>(null) }
     var shareImageSvg by remember { mutableStateOf<String?>(null) }
@@ -288,7 +291,7 @@ fun ClientEditorScreen(
     }
 
     // Only what the contact has is copied: every other field, the Client Note among them, stays as it is.
-    fun applyImport(imported: ImportedContact) {
+    fun applyImport(imported: ImportedContact, origin: ContactOrigin) {
         val copied = ContactImport.copy(ContactFields(name, phone, email, address), imported, lastImport)
 
         name = copied.after.name
@@ -296,6 +299,7 @@ fun ClientEditorScreen(
         email = copied.after.email
         address = copied.after.address
         lastImport = copied
+        lastImportOrigin = origin
     }
 
     // Once, also when Android re-creates the app: from then on the form keeps what it holds. As
@@ -305,11 +309,15 @@ fun ClientEditorScreen(
     LaunchedEffect(Unit) {
         if (shared != null && !sharedTaken) {
             sharedTaken = true
-            applyImport(shared)
+            applyImport(shared, ContactOrigin.SHARED)
         }
     }
 
     fun save() {
+        // For the save's event: whether what is saved was typed or came from a contact, and which details still hold what it put there.
+        val source = ContactImport.saveSource(lastImport, lastImportOrigin)
+        val contactFields = ContactImport.keptFields(ContactFields(name, phone, email, address), lastImport)
+
         // A US number is saved as it is shown, "(512) 917-4528", however it was typed; any other as typed.
         phone = PhoneFormat.display(OneLine.clean(phone))
 
@@ -319,7 +327,11 @@ fun ClientEditorScreen(
 
         // One line each, as the save sends them and as the form takes them in.
         sentContent = UnsavedInput.clientForm(OneLine.clean(name), language, OneLine.clean(phone), email, address, note, referrerId)
-        viewModel.saveClient(currentId, name, language, phone, email, address, note, loadedVersion, requestKey, referrerId, offersToBook) { saved ->
+        viewModel.saveClient(
+            currentId, name, language, phone, email, address, note, loadedVersion, requestKey, referrerId, offersToBook,
+            source = source,
+            contactFields = contactFields,
+        ) { saved ->
             currentId = saved.id
             loadedFor = saved.id
             loadedVersion = saved.updatedAt
@@ -327,6 +339,7 @@ fun ClientEditorScreen(
             sentContent = null
             // What a contact put in the form is the Client's own from here on.
             lastImport = null
+            lastImportOrigin = null
         }
     }
 
@@ -344,7 +357,7 @@ fun ClientEditorScreen(
                         pendingImport = imported
                         dialog = ClientDialog.IMPORT_OVERWRITE
                     }
-                    else -> applyImport(imported)
+                    else -> applyImport(imported, ContactOrigin.PICKED)
                 }
             }
         }
@@ -535,7 +548,8 @@ fun ClientEditorScreen(
             body = stringResource(R.string.import_contact_confirm_body),
             confirmText = stringResource(R.string.import_contact_apply),
             onConfirm = {
-                pendingImport?.let(::applyImport)
+                // Only a contact picked here is asked about: a shared one fills a new form at once.
+                pendingImport?.let { applyImport(it, ContactOrigin.PICKED) }
                 pendingImport = null
                 dialog = null
             },

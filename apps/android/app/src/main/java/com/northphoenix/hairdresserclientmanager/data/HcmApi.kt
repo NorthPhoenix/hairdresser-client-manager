@@ -1,5 +1,6 @@
 package com.northphoenix.hairdresserclientmanager.data
 
+import com.northphoenix.hairdresserclientmanager.domain.ContactField
 import com.northphoenix.hairdresserclientmanager.domain.MenuItemValues
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonNull
@@ -89,7 +90,10 @@ class HcmApi(private val trpc: TrpcClient) {
      * another version, it refuses the save ([ApiException.isChangedElsewhere]) instead of putting
      * old fields back over newer ones. For a new Client, [requestKey] names this creation (see
      * [REQUEST_KEY]). Each is sent only in its own case. [referredById] is who recommended the Client,
-     * null for nobody: the form states it, so a save from it clears it.
+     * null for nobody: the form states it, so a save from it clears it. [source] says where in the app
+     * the save comes from, and [contactFields], with a contact copied into the form, which details hold
+     * what it put there: the server only writes both into the request's event, and an older server
+     * leaves them out.
      */
     suspend fun saveClient(
         id: String?,
@@ -102,6 +106,8 @@ class HcmApi(private val trpc: TrpcClient) {
         loadedUpdatedAt: String?,
         requestKey: String,
         referredById: String? = null,
+        source: ClientSaveSource,
+        contactFields: List<ContactField>? = null,
     ): ClientProfile =
         trpc.mutation(
             "clientProfile.save",
@@ -115,6 +121,8 @@ class HcmApi(private val trpc: TrpcClient) {
                 put("note", note)
                 put("referredById", referredById)
                 if (id == null) put(REQUEST_KEY, requestKey) else loadedUpdatedAt?.let { put("expectedUpdatedAt", it) }
+                put("source", source.wire)
+                contactFields?.let { fields -> put("contactFields", buildJsonArray { fields.forEach { add(kotlinx.serialization.json.JsonPrimitive(it.wire)) } }) }
             },
         )
 

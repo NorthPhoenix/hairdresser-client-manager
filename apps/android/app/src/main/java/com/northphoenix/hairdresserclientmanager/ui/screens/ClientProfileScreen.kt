@@ -49,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.northphoenix.hairdresserclientmanager.R
 import com.northphoenix.hairdresserclientmanager.data.ClientHistoryEntry
 import com.northphoenix.hairdresserclientmanager.data.ClientProfile
+import com.northphoenix.hairdresserclientmanager.data.ClientSaveSource
 import com.northphoenix.hairdresserclientmanager.domain.ClientReminder
 import com.northphoenix.hairdresserclientmanager.domain.ClientRules
 import com.northphoenix.hairdresserclientmanager.domain.OneLine
@@ -155,6 +156,7 @@ fun ClientProfileScreen(
                     viewModel.saveClient(
                         client.id, client.name, client.language, client.phone, client.email, client.address, client.note,
                         client.updatedAt, "", suggested.id,
+                        source = ClientSaveSource.PROFILE_REFERRER,
                     ) {}
                 },
                 onRefuse = { pair ->
