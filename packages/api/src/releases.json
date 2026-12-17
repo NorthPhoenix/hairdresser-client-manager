@@ -596,5 +596,20 @@
         "Moving an at-home Appointment with Change time or location no longer puts the address typed only for it into the Client's profile: Also save to the Client's profile now starts off"
       ]
     }
+  },
+  {
+    "versionCode": 43,
+    "versionName": "1.41.0",
+    "date": "2026-12-17",
+    "notes": {
+      "ru": [
+        "В списке клиентов и в профиле клиента следующая запись сменяется сразу, как только началась: если впереди есть ещё одна запись, теперь видна она",
+        "Клиент, созданный прямо в новой записи, и адрес, сохранённый клиенту через «Изменить время или место», сразу есть в списке клиентов, даже если экран не обновился из-за связи: «Записать снова» больше не теряет такого клиента"
+      ],
+      "en": [
+        "In the Clients list and on a Client's profile, the next Appointment changes as soon as it has started: if there is another one ahead, that one now shows",
+        "A Client created right in a new Appointment, and an address saved to a Client through \"Change time or location\", are in the Clients list at once, even when the screen did not refresh because of the connection: \"Book again\" no longer loses such a Client"
+      ]
+    }
   }
 ]
