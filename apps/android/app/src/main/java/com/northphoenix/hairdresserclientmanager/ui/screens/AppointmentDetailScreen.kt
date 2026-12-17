@@ -307,11 +307,10 @@ fun AppointmentDetailScreen(
     AppointmentDetail(viewModel, appointment, saved = shown?.saved ?: appointment, busy, saving, onBack, onOpenClient, onBookAgain, justCreated, onOpened)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AppointmentDetail(
     viewModel: AppViewModel,
-    // As the screen shows it: with the changes the Stylist does not wait for (a status chip, a delete), from the moment of the tap.
+    // As the screen shows it: with the changes the Stylist does not wait for (a status tapped, a delete), from the moment of the tap.
     appointment: Appointment,
     // As the server has it. The same unless such a change is still being saved.
     saved: Appointment,
@@ -520,24 +519,11 @@ private fun AppointmentDetail(
             }
 
             // --- outcome ---
-            HcmCard {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(stringResource(R.string.appointment_status_label), style = MaterialTheme.typography.headlineSmall)
-                    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AppointmentStatus.entries.forEach { status ->
-                            ChoiceChip(
-                                stringResource(status.label),
-                                selected = appointment.status == status,
-                                onClick = {
-                                    if (EarlyOutcome.asks(appointment, status, Instant.now())) {
-                                        earlyOutcome = status
-                                    } else {
-                                        viewModel.setAppointmentStatus(appointment.id, status)
-                                    }
-                                },
-                            )
-                        }
-                    }
+            AppointmentStatusCard(appointment.status) { status ->
+                if (EarlyOutcome.asks(appointment, status, Instant.now())) {
+                    earlyOutcome = status
+                } else {
+                    viewModel.setAppointmentStatus(appointment.id, status)
                 }
             }
 

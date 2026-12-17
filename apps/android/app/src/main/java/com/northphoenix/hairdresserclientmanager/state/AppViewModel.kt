@@ -1889,7 +1889,7 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
     }
 
     /**
-     * The chip that was tapped is the status at once, on the Appointment's screen, on its cards and
+     * The status that was tapped is the status at once, on the Appointment's screen, on its cards and
      * in a Client's history. Status taps are saved one at a time in the order they were made, so
      * the last tap is the status that stays.
      * A status that goes back to Scheduled can land on a time that is taken: the answer says by which Appointments.
