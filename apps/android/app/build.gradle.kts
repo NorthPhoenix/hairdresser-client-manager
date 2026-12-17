@@ -35,8 +35,8 @@ android {
         applicationId = "com.northphoenix.hairdresserclientmanager"
         minSdk = 26
         targetSdk = 36
-        versionCode = 43
-        versionName = "1.41.0"
+        versionCode = 44
+        versionName = "1.42.0"
 
         buildConfigField("String", "CLERK_PUBLISHABLE_KEY", localConfig("hcm.clerkPublishableKey").quoted())
         buildConfigField("String", "API_BASE_URL", localConfig("hcm.apiBaseUrl", "http://10.0.2.2:3000").quoted())
