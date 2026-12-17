@@ -31,6 +31,7 @@ import com.northphoenix.hairdresserclientmanager.data.ClientHistoryEntry
 import com.northphoenix.hairdresserclientmanager.data.EarningsSummary
 import com.northphoenix.hairdresserclientmanager.data.EarningsTrend
 import com.northphoenix.hairdresserclientmanager.data.ClientProfile
+import com.northphoenix.hairdresserclientmanager.data.ClientSaveSource
 import com.northphoenix.hairdresserclientmanager.data.ClientVisitDates
 import com.northphoenix.hairdresserclientmanager.data.CreateAppointmentResult
 import com.northphoenix.hairdresserclientmanager.data.JpegSize
@@ -58,6 +59,7 @@ import com.northphoenix.hairdresserclientmanager.domain.AppointmentTotals
 import com.northphoenix.hairdresserclientmanager.domain.Earnings
 import com.northphoenix.hairdresserclientmanager.domain.EarningsPeriod
 import com.northphoenix.hairdresserclientmanager.domain.ChangedElsewhere
+import com.northphoenix.hairdresserclientmanager.domain.ContactField
 import com.northphoenix.hairdresserclientmanager.domain.HomeOutcomes
 import com.northphoenix.hairdresserclientmanager.domain.ImportCandidate
 import com.northphoenix.hairdresserclientmanager.domain.ImportedContact
@@ -1357,6 +1359,9 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
         referredById: String? = null,
         // Whether a new Client's notice offers to book them (see [clientSavedNotice]).
         offersToBook: Boolean = false,
+        // Where the save comes from and how the form got its details, for the save's event only (see [HcmApi.saveClient]).
+        source: ClientSaveSource,
+        contactFields: List<ContactField>? = null,
         onSuccess: (ClientProfile) -> Unit,
     ) {
         act(
@@ -1371,6 +1376,8 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
         ) {
             api.saveClient(
                 id, OneLine.clean(name), language, OneLine.clean(phone), email.trim(), address.trim(), note.trim(), loadedUpdatedAt, requestKey, referredById,
+                source = source,
+                contactFields = contactFields,
             ).also { saved ->
                 // In the list and in every picker now, before the reload.
                 clientReads.saved(saved)
@@ -1444,7 +1451,7 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
                     try {
                         val key = contactImportKeys.getOrPut(contact) { UUID.randomUUID().toString() }
                         // The Client Note is the contact's, and the form's other fields stay empty.
-                        val saved = api.saveClient(null, contact.name, language, contact.phone, "", contact.address, contact.note, null, key)
+                        val saved = api.saveClient(null, contact.name, language, contact.phone, "", contact.address, contact.note, null, key, source = ClientSaveSource.CONTACT_LIST_IMPORT)
 
                         clientReads.saved(saved)
                         contactImportKeys.remove(contact)
@@ -1708,7 +1715,7 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
                     clientReads.changed(clientId)
                     clientReads.changed(null)
                 }) {
-                    val client = api.saveClient(null, OneLine.clean(name), stylist.value?.language ?: Language.RU, "", "", "", "", null, requestKey)
+                    val client = api.saveClient(null, OneLine.clean(name), stylist.value?.language ?: Language.RU, "", "", "", "", null, requestKey, source = ClientSaveSource.FAMILY_MEMBER)
 
                     // In the Client list and in every picker now, before the reload.
                     clientReads.saved(client)
@@ -1875,6 +1882,9 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
         ).also {
             // The notice only says that there is an overlap. The Appointment's own screen names it, until dismissed.
             overlaps.answered(it.appointment.id, it.conflicts)
+            // A Client created inline, or given the typed address, is in the Client list and in every picker
+            // now, before the reload: «Записать снова» on the new Appointment finds them also when that fails.
+            it.client?.let(::savedWithAppointment)
         }
     }
 
@@ -1996,6 +2006,16 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
     }
 
     /**
+     * A Client that an Appointment's save created or gave the typed address to, as the server
+     * answered with them: in the Client list, every picker and every Appointment on screen now, as
+     * after a save in the Client form, so that none of them waits for the reload after the save.
+     */
+    private fun savedWithAppointment(client: ClientProfile) {
+        clientReads.saved(client)
+        appointmentReads.clientSaved(client)
+    }
+
+    /**
      * Edit Appointment: saves the day, the times and the place of an Appointment. [times] is null
      * when the Stylist left them as they were, and they are then not sent; so is [locationType] for
      * a place that is kept ([AppointmentDraft.keepsPlace]). [ownAddress] is the at-home address the
@@ -2040,6 +2060,11 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
         ) {
             val saved = api.updateAppointmentTimeAndPlace(id, times?.startsAt, times?.endsAt, locationType, ownAddress?.trim().orEmpty(), saveAddressToClient)
 
+            // A Client given the typed address has it in the Client list, on their profile, in Appointment
+            // Creation and on their Appointments now, before the reload: also when that fails, so that
+            // Edit Appointment does not ask for it again, and the Client form's next save is not refused
+            // as made on an older Client.
+            saved.savedClient?.let(::savedWithAppointment)
             travelFee = saved.travelFee
             updateLoaded(id) { it.withTimeAndPlace(saved).withTravelFee(saved.travelFee) }
             // An answer to times that were not sent names no overlap, and says nothing about the one there may be.
@@ -2215,7 +2240,7 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
                     readChanges.changed(appointmentId)
                     clientReads.changed(null)
                 }) {
-                    val client = api.saveClient(null, OneLine.clean(name), stylist.value?.language ?: Language.RU, "", "", "", "", null, requestKey)
+                    val client = api.saveClient(null, OneLine.clean(name), stylist.value?.language ?: Language.RU, "", "", "", "", null, requestKey, source = ClientSaveSource.APPOINTMENT_CLIENT)
 
                     // In the Client list and in every picker now, before the reload.
                     clientReads.saved(client)

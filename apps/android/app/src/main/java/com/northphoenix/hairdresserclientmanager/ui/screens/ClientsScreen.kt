@@ -24,6 +24,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,7 +64,9 @@ import com.northphoenix.hairdresserclientmanager.ui.components.ScreenTitle
 import com.northphoenix.hairdresserclientmanager.ui.components.SecondaryButton
 import com.northphoenix.hairdresserclientmanager.ui.components.Tag
 import com.northphoenix.hairdresserclientmanager.ui.components.collectWhileOpen
+import com.northphoenix.hairdresserclientmanager.ui.components.rememberNow
 import java.time.Instant
+import kotlinx.coroutines.delay
 
 /** Clients View: searchable list of Client Profiles. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -204,21 +208,45 @@ private fun rememberClientRowVisits(viewModel: AppViewModel, clients: List<Clien
     val read by remember(viewModel) { viewModel.clientVisitDates() }.collectWhileOpen(
         initialValue = remember(viewModel) { viewModel.shownClientVisitDates() },
     )
-    val today by viewModel.today.collectAsStateWithLifecycle()
+    val now by rememberNow()
     val zone = LocalTimeFormat.current.zone
+    // Since when the list has been in view this time: the dates are read again each time it comes into view.
+    var inViewSince by remember { mutableStateOf(Instant.now()) }
 
-    LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.loadClientVisitDates() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        inViewSince = Instant.now()
+        viewModel.loadClientVisitDates()
+    }
 
-    // The day is part of the key: a list left open over midnight says "yesterday" for the visit of today.
-    return remember(read.data, clients, today, zone) {
-        read.data?.let { dates ->
-            val byClient = ClientRowVisits.byClient(dates)
-            val now = Instant.now()
-
-            clients.associate { it.id to ClientRowVisits.line(byClient[it.id], now, zone) }
+    // The dates name one next Appointment per Client. When one of them starts while the list is in
+    // view, the dates are read again: that Client may have another Appointment ahead. A few seconds
+    // later, so that a server whose clock is a little behind the phone's no longer names that one.
+    val started = remember(read.data) {
+        derivedStateOf { read.data?.let { ClientRowVisits.startedNext(it, since = inViewSince, now = now) } }
+    }.value
+    LaunchedEffect(started) {
+        if (started != null) {
+            delay(STARTED_READ_DELAY_MILLIS)
+            viewModel.loadClientVisitDates()
         }
     }
+
+    // The time is looked at again each minute, also while the list stays open: an Appointment is
+    // ahead until it starts, and the visit of today is "yesterday" after midnight. The rows change
+    // only when a line does.
+    return remember(read.data, clients, zone) {
+        derivedStateOf {
+            read.data?.let { dates ->
+                val byClient = ClientRowVisits.byClient(dates)
+
+                clients.associate { it.id to ClientRowVisits.line(byClient[it.id], now, zone) }
+            }
+        }
+    }.value
 }
+
+/** How long after an Appointment the Clients View names has started its dates are read again. */
+private const val STARTED_READ_DELAY_MILLIS = 5_000L
 
 /** "Booked: tomorrow, 10:00", "Last visit: 3 weeks ago", "No visits yet". */
 @Composable

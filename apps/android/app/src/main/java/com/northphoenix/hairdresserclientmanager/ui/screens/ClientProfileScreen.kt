@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.northphoenix.hairdresserclientmanager.R
 import com.northphoenix.hairdresserclientmanager.data.ClientHistoryEntry
 import com.northphoenix.hairdresserclientmanager.data.ClientProfile
+import com.northphoenix.hairdresserclientmanager.data.ClientSaveSource
 import com.northphoenix.hairdresserclientmanager.domain.ClientReminder
 import com.northphoenix.hairdresserclientmanager.domain.ClientRules
 import com.northphoenix.hairdresserclientmanager.domain.OneLine
@@ -68,9 +70,9 @@ import com.northphoenix.hairdresserclientmanager.ui.components.PrimaryButton
 import com.northphoenix.hairdresserclientmanager.ui.components.ScreenColumn
 import com.northphoenix.hairdresserclientmanager.ui.components.SubScreen
 import com.northphoenix.hairdresserclientmanager.ui.components.TextAction
+import com.northphoenix.hairdresserclientmanager.ui.components.rememberNow
 import com.northphoenix.hairdresserclientmanager.ui.components.sideBySideWidth
 import com.northphoenix.hairdresserclientmanager.ui.openUri
-import java.time.Instant
 import java.time.LocalDate
 
 /**
@@ -113,8 +115,10 @@ fun ClientProfileScreen(
     val today by viewModel.today.collectAsStateWithLifecycle()
     val history by rememberClientHistory(viewModel, clientId)
     val entries = history.data
-    // The day is part of the key: a profile left open over midnight says "yesterday" for the visit of today.
-    val summary = remember(entries, today, format.zone) { entries?.let { ClientVisits.summary(it, Instant.now(), format.zone) } }
+    val now by rememberNow()
+    // The time is looked at again each minute, also while the profile stays open: the next Appointment
+    // is the first one that has not started yet. The profile changes only when the summary does.
+    val summary = remember(entries, format.zone) { derivedStateOf { entries?.let { ClientVisits.summary(it, now, format.zone) } } }.value
     // What the Clients View knew when the profile opened, so the button's label is right before the history is there.
     // Not watched: that would ask the server for every Client's dates on each profile.
     val listedVisitDates = remember(viewModel) { viewModel.shownClientVisitDates().data }
@@ -152,6 +156,7 @@ fun ClientProfileScreen(
                     viewModel.saveClient(
                         client.id, client.name, client.language, client.phone, client.email, client.address, client.note,
                         client.updatedAt, "", suggested.id,
+                        source = ClientSaveSource.PROFILE_REFERRER,
                     ) {}
                 },
                 onRefuse = { pair ->

@@ -20,6 +20,7 @@ import {
 import { isStoredFileUrl, markFilesUnused } from "../photoStorage";
 import { addTravelFee, findTravelFeeItem, noTravelFeeChange, removeTravelFee, type TravelFeeChange } from "../travelFee";
 import { createTRPCRouter, stylistProcedure, stylistTransactionProcedure } from "../trpc";
+import { findListedClient } from "./client";
 
 // What the procedures below tell the request's wide event (docs/observability.md): the ids of the
 // records a request is about, the size of what it read and wrote, and the branch it took, as
@@ -1074,7 +1075,17 @@ export const appointmentRouter = createTRPCRouter({
         appointment: await getAppointmentOutput(ctx.db, repeatedAppointment.id),
         conflicts: repeatedConflicts.map(toAppointmentOutput),
         // The first call said what it added.
-        travelFee: noTravelFeeChange
+        travelFee: noTravelFeeChange,
+        // As the first call answered: the Client it created, or the one it saved the typed address to
+        // (the Appointment is then at that Client's address, not at an address of its own), as they are now.
+        client:
+          !input.primaryClientId ||
+          (input.saveAddressToClient &&
+            Boolean(input.customLocationAddress) &&
+            repeatedAppointment.locationType === "atHome" &&
+            !repeatedAppointment.locationAddressIsCustom)
+            ? await findListedClient(ctx.db, ctx.stylist.id, repeatedAppointment.primaryClientId)
+            : null
       };
     }
 
@@ -1213,7 +1224,10 @@ export const appointmentRouter = createTRPCRouter({
       appointment: travelFee.added.length > 0 ? await getAppointmentOutput(ctx.db, appointment.id) : toDescribedOutput(appointment),
       conflicts: conflicts.map(toAppointmentOutput),
       // The Services the Travel Fee added, for the app to say so and offer to remove them.
-      travelFee
+      travelFee,
+      // A Client created inline, or whose address was saved, as the Client list states them: in the
+      // app's list at once, also when the app's read of the list after Appointment Creation fails. Null for none.
+      client: !input.primaryClientId || addressSavedToClient ? await findListedClient(ctx.db, ctx.stylist.id, primaryClient.id) : null
     };
   }),
   update: stylistTransactionProcedure.input(appointmentUpdateInput).mutation(async ({ ctx, input }) => {
@@ -1422,7 +1436,11 @@ export const appointmentRouter = createTRPCRouter({
       ...toDescribedOutput(updatedAppointment),
       conflicts: conflicts.map(toAppointmentOutput),
       // The Services the Travel Fee added or removed, for the app to say so and offer to undo it.
-      travelFee
+      travelFee,
+      // The primary Client, when this save gave them the typed address, as the Client list states
+      // them: in the app's list at once, also when the app's read of the list after the save fails.
+      // Null otherwise. Not `client`, which next to the Appointment's own fields would read as its Client.
+      savedClient: addressSavedToClient ? await findListedClient(ctx.db, ctx.stylist.id, primaryClientId) : null
     };
   }),
   addService: stylistTransactionProcedure.input(appointmentServiceInput).mutation(async ({ ctx, input }) => {
