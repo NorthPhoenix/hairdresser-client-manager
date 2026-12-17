@@ -31,6 +31,7 @@ import com.northphoenix.hairdresserclientmanager.data.ClientHistoryEntry
 import com.northphoenix.hairdresserclientmanager.data.EarningsSummary
 import com.northphoenix.hairdresserclientmanager.data.EarningsTrend
 import com.northphoenix.hairdresserclientmanager.data.ClientProfile
+import com.northphoenix.hairdresserclientmanager.data.ClientSaveSource
 import com.northphoenix.hairdresserclientmanager.data.ClientVisitDates
 import com.northphoenix.hairdresserclientmanager.data.CreateAppointmentResult
 import com.northphoenix.hairdresserclientmanager.data.JpegSize
@@ -58,6 +59,7 @@ import com.northphoenix.hairdresserclientmanager.domain.AppointmentTotals
 import com.northphoenix.hairdresserclientmanager.domain.Earnings
 import com.northphoenix.hairdresserclientmanager.domain.EarningsPeriod
 import com.northphoenix.hairdresserclientmanager.domain.ChangedElsewhere
+import com.northphoenix.hairdresserclientmanager.domain.ContactField
 import com.northphoenix.hairdresserclientmanager.domain.HomeOutcomes
 import com.northphoenix.hairdresserclientmanager.domain.ImportCandidate
 import com.northphoenix.hairdresserclientmanager.domain.ImportedContact
@@ -1357,6 +1359,9 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
         referredById: String? = null,
         // Whether a new Client's notice offers to book them (see [clientSavedNotice]).
         offersToBook: Boolean = false,
+        // Where the save comes from and how the form got its details, for the save's event only (see [HcmApi.saveClient]).
+        source: ClientSaveSource,
+        contactFields: List<ContactField>? = null,
         onSuccess: (ClientProfile) -> Unit,
     ) {
         act(
@@ -1371,6 +1376,8 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
         ) {
             api.saveClient(
                 id, OneLine.clean(name), language, OneLine.clean(phone), email.trim(), address.trim(), note.trim(), loadedUpdatedAt, requestKey, referredById,
+                source = source,
+                contactFields = contactFields,
             ).also { saved ->
                 // In the list and in every picker now, before the reload.
                 clientReads.saved(saved)
@@ -1444,7 +1451,7 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
                     try {
                         val key = contactImportKeys.getOrPut(contact) { UUID.randomUUID().toString() }
                         // The Client Note is the contact's, and the form's other fields stay empty.
-                        val saved = api.saveClient(null, contact.name, language, contact.phone, "", contact.address, contact.note, null, key)
+                        val saved = api.saveClient(null, contact.name, language, contact.phone, "", contact.address, contact.note, null, key, source = ClientSaveSource.CONTACT_LIST_IMPORT)
 
                         clientReads.saved(saved)
                         contactImportKeys.remove(contact)
@@ -1708,7 +1715,7 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
                     clientReads.changed(clientId)
                     clientReads.changed(null)
                 }) {
-                    val client = api.saveClient(null, OneLine.clean(name), stylist.value?.language ?: Language.RU, "", "", "", "", null, requestKey)
+                    val client = api.saveClient(null, OneLine.clean(name), stylist.value?.language ?: Language.RU, "", "", "", "", null, requestKey, source = ClientSaveSource.FAMILY_MEMBER)
 
                     // In the Client list and in every picker now, before the reload.
                     clientReads.saved(client)
@@ -2233,7 +2240,7 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
                     readChanges.changed(appointmentId)
                     clientReads.changed(null)
                 }) {
-                    val client = api.saveClient(null, OneLine.clean(name), stylist.value?.language ?: Language.RU, "", "", "", "", null, requestKey)
+                    val client = api.saveClient(null, OneLine.clean(name), stylist.value?.language ?: Language.RU, "", "", "", "", null, requestKey, source = ClientSaveSource.APPOINTMENT_CLIENT)
 
                     // In the Client list and in every picker now, before the reload.
                     clientReads.saved(client)

@@ -5,6 +5,7 @@ import com.northphoenix.hairdresserclientmanager.data.AppointmentService
 import com.northphoenix.hairdresserclientmanager.data.HcmApi
 import com.northphoenix.hairdresserclientmanager.data.AppointmentStatus
 import com.northphoenix.hairdresserclientmanager.data.ClientProfile
+import com.northphoenix.hairdresserclientmanager.data.ClientSaveSource
 import com.northphoenix.hairdresserclientmanager.data.Language
 import com.northphoenix.hairdresserclientmanager.data.LocationType
 import com.northphoenix.hairdresserclientmanager.data.PhotoCategory
@@ -13,6 +14,7 @@ import com.northphoenix.hairdresserclientmanager.data.StoredFile
 import com.northphoenix.hairdresserclientmanager.data.TravelFeeChange
 import com.northphoenix.hairdresserclientmanager.data.TrpcClient
 import com.northphoenix.hairdresserclientmanager.data.UploadThingClient
+import com.northphoenix.hairdresserclientmanager.domain.ContactField
 import com.northphoenix.hairdresserclientmanager.domain.MenuItemValues
 import com.northphoenix.hairdresserclientmanager.i18n.messageRes
 import kotlinx.coroutines.CompletableDeferred
@@ -501,8 +503,8 @@ class ApiClientTest {
         // Twice, as after a lost reply: both name the same creation.
         repeat(2) {
             assertEquals(
-                """{"name":"Lost Carl","language":"en","phone":"5550123","email":"","address":"","note":"","referredById":null,"requestKey":"$KEY"}""",
-                sent(client) { api.saveClient(null, "Lost Carl", Language.EN, "5550123", "", "", "", loadedUpdatedAt = null, requestKey = KEY) },
+                """{"name":"Lost Carl","language":"en","phone":"5550123","email":"","address":"","note":"","referredById":null,"requestKey":"$KEY","source":"contact_list_import"}""",
+                sent(client) { api.saveClient(null, "Lost Carl", Language.EN, "5550123", "", "", "", loadedUpdatedAt = null, requestKey = KEY, source = ClientSaveSource.CONTACT_LIST_IMPORT) },
             )
         }
         assertEquals(
@@ -577,13 +579,13 @@ class ApiClientTest {
         enqueue(stylist)
         enqueue(stylist)
 
-        val savedClient = api.saveClient("c1", "Two Tina", Language.EN, "5550999", "", "", "old note app-note", loadedUpdatedAt = loaded, requestKey = KEY, referredById = "c9")
+        val savedClient = api.saveClient("c1", "Two Tina", Language.EN, "5550999", "", "", "old note app-note", loadedUpdatedAt = loaded, requestKey = KEY, referredById = "c9", source = ClientSaveSource.FORM)
         val savedSettings = api.saveSettings(Language.RU, "Asia/Tokyo", "9 Other Road", loadedUpdatedAt = loaded)
         api.saveSettings(Language.RU, "Asia/Tokyo", "9 Other Road", loadedUpdatedAt = null)
 
         // The version, and not the key: the Client exists.
         assertEquals(
-            """{"id":"c1","name":"Two Tina","language":"en","phone":"5550999","email":"","address":"","note":"old note app-note","referredById":"c9","expectedUpdatedAt":"$loaded"}""",
+            """{"id":"c1","name":"Two Tina","language":"en","phone":"5550999","email":"","address":"","note":"old note app-note","referredById":"c9","expectedUpdatedAt":"$loaded","source":"form"}""",
             server.takeRequest().body?.utf8(),
         )
         assertEquals(
@@ -598,6 +600,26 @@ class ApiClientTest {
     }
 
     @Test
+    fun `a save says where it comes from, and which details hold what a contact put there`() = runTest {
+        val client = """{"result":{"data":{"id":"c1","name":"Two Tina","language":"en","phone":"5550999","updatedAt":"2026-10-10T18:32:00.456Z"}}}"""
+        enqueue(client)
+        enqueue(client)
+
+        api.saveClient(null, "Two Tina", Language.EN, "5550999", "", "1 Main St", "", loadedUpdatedAt = null, requestKey = KEY, source = ClientSaveSource.FORM_PICKED, contactFields = listOf(ContactField.PHONE, ContactField.ADDRESS))
+        api.saveClient("c1", "Two Tina", Language.EN, "5550999", "", "", "", loadedUpdatedAt = "2026-10-10T18:32:00.456Z", requestKey = KEY, source = ClientSaveSource.FORM_SHARED, contactFields = emptyList())
+
+        assertEquals(
+            """{"name":"Two Tina","language":"en","phone":"5550999","email":"","address":"1 Main St","note":"","referredById":null,"requestKey":"$KEY","source":"form_picked","contactFields":["phone","address"]}""",
+            server.takeRequest().body?.utf8(),
+        )
+        // A shared contact all of whose details were changed afterwards: an empty list, not none.
+        assertEquals(
+            """{"id":"c1","name":"Two Tina","language":"en","phone":"5550999","email":"","address":"","note":"","referredById":null,"expectedUpdatedAt":"2026-10-10T18:32:00.456Z","source":"form_shared","contactFields":[]}""",
+            server.takeRequest().body?.utf8(),
+        )
+    }
+
+    @Test
     fun `the conflicts the api answers with are told apart by their words`() = runTest {
         fun conflict(message: String) = """{"error":{"message":"$message","code":-32009,"data":{"code":"CONFLICT","httpStatus":409}}}"""
 
@@ -605,7 +627,7 @@ class ApiClientTest {
             enqueue(conflict(message), code = 409)
 
             return try {
-                api.saveClient(null, "Lost Carl", Language.EN, "5550123", "", "", "", loadedUpdatedAt = null, requestKey = KEY)
+                api.saveClient(null, "Lost Carl", Language.EN, "5550123", "", "", "", loadedUpdatedAt = null, requestKey = KEY, source = ClientSaveSource.FORM)
                 throw AssertionError("expected a refused save")
             } catch (error: ApiException) {
                 error
@@ -1152,7 +1174,7 @@ class ApiClientTest {
         enqueueNoReply()
 
         try {
-            impatientApi().saveClient(null, "Lost Carl", Language.EN, "5550123", "", "", "", loadedUpdatedAt = null, requestKey = KEY)
+            impatientApi().saveClient(null, "Lost Carl", Language.EN, "5550123", "", "", "", loadedUpdatedAt = null, requestKey = KEY, source = ClientSaveSource.FORM)
             fail("expected an ApiException")
         } catch (error: ApiException) {
             assertTrue(error.outcomeUnknown)
@@ -1189,7 +1211,7 @@ class ApiClientTest {
         for ((status, reply) in replies) {
             enqueue(reply, code = status)
             try {
-                api.saveClient(null, "Lost Carl", Language.EN, "5550123", "", "", "", loadedUpdatedAt = null, requestKey = KEY)
+                api.saveClient(null, "Lost Carl", Language.EN, "5550123", "", "", "", loadedUpdatedAt = null, requestKey = KEY, source = ClientSaveSource.FORM)
                 fail("expected an ApiException for the $status reply")
             } catch (error: ApiException) {
                 assertTrue("$status", error.outcomeUnknown)

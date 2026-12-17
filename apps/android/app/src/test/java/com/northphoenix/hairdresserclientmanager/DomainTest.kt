@@ -4,6 +4,7 @@ import com.northphoenix.hairdresserclientmanager.core.AppConfig
 import com.northphoenix.hairdresserclientmanager.data.Appointment
 import com.northphoenix.hairdresserclientmanager.data.AppointmentStatus
 import com.northphoenix.hairdresserclientmanager.data.ClientProfile
+import com.northphoenix.hairdresserclientmanager.data.ClientSaveSource
 import com.northphoenix.hairdresserclientmanager.data.DeviceContacts
 import com.northphoenix.hairdresserclientmanager.data.Language
 import com.northphoenix.hairdresserclientmanager.data.LocationType
@@ -11,8 +12,10 @@ import com.northphoenix.hairdresserclientmanager.domain.Amount
 import com.northphoenix.hairdresserclientmanager.domain.ChangedElsewhere
 import com.northphoenix.hairdresserclientmanager.domain.ClientReminder
 import com.northphoenix.hairdresserclientmanager.domain.ClientRules
+import com.northphoenix.hairdresserclientmanager.domain.ContactField
 import com.northphoenix.hairdresserclientmanager.domain.ContactFields
 import com.northphoenix.hairdresserclientmanager.domain.ContactImport
+import com.northphoenix.hairdresserclientmanager.domain.ContactOrigin
 import com.northphoenix.hairdresserclientmanager.domain.DeviceContact
 import com.northphoenix.hairdresserclientmanager.domain.ImportedContact
 import com.northphoenix.hairdresserclientmanager.domain.Money
@@ -452,6 +455,35 @@ class DomainTest {
         )
         assertEquals(form.copy(email = "paula@example.com"), ContactImport.copy(form, ImportedContact(email = "paula@example.com")).after)
         assertEquals(form, ContactImport.copy(form, ImportedContact()).after)
+    }
+
+    @Test
+    fun `a save says whether a contact filled the form, and which of its details are saved as it left them`() {
+        val shared = ContactImport.copy(ContactFields(), ImportedContact(name = "Paula Phoneonly", phone = "+1 415 555 0123", address = "1 Main St"))
+
+        // Nothing copied since the form was opened or last saved: typed, and no list of details at all.
+        assertEquals(ClientSaveSource.FORM, ContactImport.saveSource(null, null))
+        assertEquals(ClientSaveSource.FORM, ContactImport.saveSource(null, ContactOrigin.PICKED))
+        assertEquals(null, ContactImport.keptFields(shared.after, null))
+        assertEquals(ClientSaveSource.FORM_SHARED, ContactImport.saveSource(shared, ContactOrigin.SHARED))
+        assertEquals(ClientSaveSource.FORM_PICKED, ContactImport.saveSource(shared, ContactOrigin.PICKED))
+
+        // As the contact left them.
+        assertEquals(listOf(ContactField.NAME, ContactField.PHONE, ContactField.ADDRESS), ContactImport.keptFields(shared.after, shared))
+        // The address typed over, the name with a space after it, the number as a save stores it ("(415) 555-0123"):
+        // only the address was changed.
+        assertEquals(
+            listOf(ContactField.NAME, ContactField.PHONE),
+            ContactImport.keptFields(shared.after.copy(name = "Paula Phoneonly ", phone = "(415) 555-0123", address = "2 Other St"), shared),
+        )
+        assertEquals(listOf(ContactField.NAME), ContactImport.keptFields(shared.after.copy(phone = "+1 415 555 0199", address = ""), shared))
+        // Everything changed after the import: an empty list, not none.
+        assertEquals(emptyList<ContactField>(), ContactImport.keptFields(ContactFields("Typed", "", "", ""), shared))
+
+        // A detail the contact had the same as the form held is not one it put there.
+        val typed = ContactFields(name = "Vera Full", phone = "(415) 555-0123")
+        val picked = ContactImport.copy(typed, ImportedContact(name = "Vera Full", phone = "+1 415 555 0123", email = "vera@example.com"))
+        assertEquals(listOf(ContactField.EMAIL), ContactImport.keptFields(picked.after, picked))
     }
 
     @Test

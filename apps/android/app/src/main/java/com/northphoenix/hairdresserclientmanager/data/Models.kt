@@ -38,6 +38,33 @@ enum class LocationType(val wire: String) {
     AT_HOME("atHome"),
 }
 
+/**
+ * Where in the app a save of a Client comes from, and how the Client form got its details. The server only writes it
+ * into the request's event (`client.source` in docs/observability.md) and stores nothing of it.
+ */
+enum class ClientSaveSource(val wire: String) {
+    /** The Client form, with nothing copied into it from a contact since it was opened or last saved. */
+    FORM("form"),
+
+    /** The Client form, with a contact shared to the app copied into it. */
+    FORM_SHARED("form_shared"),
+
+    /** The Client form, with a contact picked from the phone's contacts («Импорт из контактов») copied into it. */
+    FORM_PICKED("form_picked"),
+
+    /** The list of the phone's contacts to tick from the Clients View, one Client a save (also a contact ticked alone). */
+    CONTACT_LIST_IMPORT("contact_list_import"),
+
+    /** A Client made from just a name, for a Family. */
+    FAMILY_MEMBER("family_member"),
+
+    /** A Client made from just a name and added to an Appointment. */
+    APPOINTMENT_CLIENT("appointment_client"),
+
+    /** The Client Profile's offer of who recommended the Client (Referrer), taken. */
+    PROFILE_REFERRER("profile_referrer"),
+}
+
 @Serializable
 enum class PhotoCategory(val wire: String) {
     @SerialName("before")

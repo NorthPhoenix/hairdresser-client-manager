@@ -146,6 +146,104 @@ describe("the wide event of the client router", () => {
     });
   });
 
+  it("says where a save came from and which details hold what a contact put there, by name only", async () => {
+    const create = vi.fn(async ({ data }: { data: Record<string, unknown> }) => clientRow("client_new", data));
+    const caller = callerFor({
+      client: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        create
+      }
+    });
+
+    const event = await eventOf(() =>
+      caller.clientProfile.save({
+        name: "Anna Petrova",
+        phone: "+1 312 555 0199",
+        address: "10 Client St",
+        requestKey: "8k2xz-1731590000000-3f8a",
+        source: "form_picked",
+        contactFields: ["phone", "address", "phone"]
+      })
+    );
+
+    expect(event).toMatchObject({
+      outcome: "success",
+      "client.save_kind": "create",
+      "client.save_result": "created",
+      "client.source": "form_picked",
+      "client.contact_fields": ["phone", "address"]
+    });
+    // Neither is stored.
+    expect(create.mock.calls[0]?.[0].data).not.toHaveProperty("source");
+    expect(create.mock.calls[0]?.[0].data).not.toHaveProperty("contactFields");
+
+    telemetry.lines.length = 0;
+
+    // A shared contact all of whose details were typed over: an empty list, not none.
+    const typedOver = await eventOf(() =>
+      caller.clientProfile.save({
+        name: "Anna Petrova",
+        requestKey: "8k2xz-1731590000000-3f8b",
+        source: "form_shared",
+        contactFields: []
+      })
+    );
+
+    expect(typedOver).toMatchObject({ outcome: "success", "client.source": "form_shared", "client.contact_fields": [] });
+  });
+
+  it("saves a Client from an app that does not say where the save came from, or says it in words this server does not know", async () => {
+    const existing = clientRow("client_1");
+    const update = vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({ ...existing, ...data }));
+    const caller = callerFor({
+      client: {
+        findFirst: vi.fn().mockResolvedValue(existing),
+        update
+      }
+    });
+
+    // The Client as the form sends them, with a new phone number.
+    const saved = { id: "client_1", name: "Anna Petrova", language: "ru" as const, phone: "+1 312 555 0199", email: "anna@example.com", address: "10 Client St", note: "Allergic to ammonia" };
+
+    const older = await eventOf(() => caller.clientProfile.save({ ...saved, expectedUpdatedAt: loadedAt.toISOString() }));
+
+    expect(older).toMatchObject({ outcome: "success", "client.save_result": "updated" });
+    expect(older).not.toHaveProperty("client.source");
+    expect(older).not.toHaveProperty("client.contact_fields");
+
+    telemetry.lines.length = 0;
+
+    const newer = await eventOf(() =>
+      caller.clientProfile.save({
+        ...saved,
+        expectedUpdatedAt: loadedAt.toISOString(),
+        source: "form_dictated",
+        contactFields: ["phone", "birthday"]
+      } as unknown as Parameters<typeof caller.clientProfile.save>[0])
+    );
+
+    expect(newer).toMatchObject({ outcome: "success", "client.save_result": "updated" });
+    expect(newer).not.toHaveProperty("client.source");
+    expect(newer).not.toHaveProperty("client.contact_fields");
+
+    telemetry.lines.length = 0;
+
+    // Null, or more details than a contact fills.
+    const odd = await eventOf(() =>
+      caller.clientProfile.save({
+        ...saved,
+        expectedUpdatedAt: loadedAt.toISOString(),
+        source: null,
+        contactFields: ["name", "phone", "email", "address", "phone"]
+      } as unknown as Parameters<typeof caller.clientProfile.save>[0])
+    );
+
+    expect(odd).toMatchObject({ outcome: "success", "client.save_result": "updated" });
+    expect(odd).not.toHaveProperty("client.source");
+    expect(odd).not.toHaveProperty("client.contact_fields");
+    expect(update).toHaveBeenCalledTimes(3);
+  });
+
   it("counts the bookings at home that a changed address moved, never the address", async () => {
     const existing = clientRow("client_1");
     const caller = callerFor({
