@@ -267,10 +267,10 @@ class OptimisticTest {
         return shown
     }
 
-    // --- a value that can be tapped again: the status chips ---
+    // --- a value that can be tapped again: the status ---
 
     @Test
-    fun `a status chip is the status at once, on the Appointment's screen and on its cards, and nothing waits for it`() = runTest {
+    fun `a status tapped is the status at once, on the Appointment's screen and on its cards, and nothing waits for it`() = runTest {
         val app = app()
         val screen = shownBy(app.reads.watch("a1"))
         val today = shownBy(app.reads.today.watch(monday))
@@ -329,7 +329,7 @@ class OptimisticTest {
         assertEquals(0, app.reloads)
         assertFalse(app.runner.saving.value)
 
-        // The chip can be tapped again, and is sent again.
+        // The status can be tapped again, and is sent again.
         app.setStatus(AppointmentStatus.NO_SHOW)
         assertEquals(AppointmentStatus.NO_SHOW, app.appointment?.status)
         assertEquals(listOf("status NO_SHOW", "status NO_SHOW"), app.server.changes)
@@ -369,12 +369,12 @@ class OptimisticTest {
     }
 
     @Test
-    fun `every tap on a status chip shows at once, and the last one is what is saved`() = runTest {
+    fun `every status tap shows at once, and the last one is what is saved`() = runTest {
         val app = app()
         val screen = shownBy(app.reads.watch("a1"))
         runCurrent()
 
-        // Through the chips and back to the one that is saved, while the first is still on its way.
+        // Through the statuses and back to the one that is saved, while the first is still on its way.
         for (status in listOf(AppointmentStatus.COMPLETED, AppointmentStatus.CANCELED, AppointmentStatus.NO_SHOW, AppointmentStatus.SCHEDULED)) {
             app.setStatus(status)
             assertEquals(status, app.appointment?.status)
@@ -406,7 +406,7 @@ class OptimisticTest {
         val today = shownBy(app.reads.today.watch(monday))
         runCurrent()
 
-        // A pull to refresh is on its way when the chip is tapped...
+        // A pull to refresh is on its way when the status is tapped...
         app.server.holdReads()
         val pulled = launch { app.reads.today.refresh(monday) }
         runCurrent()
@@ -580,7 +580,7 @@ class OptimisticTest {
     }
 
     @Test
-    fun `a status chip shows in a Client's history that is on screen`() = runTest {
+    fun `a status tapped shows in a Client's history that is on screen`() = runTest {
         val app = app()
         app.server.history = listOf(ClientHistoryEntry(id = "a1", primaryClientName = "Anna Avery", startsAt = booked.startsAt, status = AppointmentStatus.SCHEDULED))
         val history = shownBy(app.clientReads.history.watch(ClientKey("anna")))
