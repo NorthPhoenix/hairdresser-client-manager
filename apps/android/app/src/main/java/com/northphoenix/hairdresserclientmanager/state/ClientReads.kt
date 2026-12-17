@@ -140,7 +140,7 @@ internal class ClientReads(
     )
 
     /**
-     * Another status of an Appointment, in a history on screen: shown with the status chip that
+     * Another status of an Appointment, in a history on screen: shown with the status that
      * was tapped (see [Ahead]), and kept once the server has accepted it. [AppointmentReads] marks
      * the change.
      */
