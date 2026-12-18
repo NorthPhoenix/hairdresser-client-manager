@@ -70,10 +70,15 @@ enum class ContactField(val wire: String) {
             ADDRESS -> fields.address
         }
 
-    /** Whether [a] and [b] are saved as the same: one line each, trimmed, a US phone number in the one form a save stores. */
+    /**
+     * Whether [a] and [b] are saved as the same: one line each, trimmed, a US phone number in the one form a save stores
+     * ([PhoneFormat.saved]). Not whether two numbers are one number (Phone Number Display, [ClientRules.comparablePhone]):
+     * a number the Stylist wrote another way after an import that a save keeps as written, "8 916…" for "+7 916…", is
+     * her own change, as any other. A US number written another way is saved as the same text, so it is not.
+     */
     fun same(a: String, b: String): Boolean =
         when (this) {
-            PHONE -> PhoneFormat.display(OneLine.clean(a)) == PhoneFormat.display(OneLine.clean(b))
+            PHONE -> PhoneFormat.saved(a) == PhoneFormat.saved(b)
             NAME -> OneLine.clean(a) == OneLine.clean(b)
             EMAIL, ADDRESS -> a.trim() == b.trim()
         }
@@ -112,13 +117,26 @@ object ContactImport {
      * [last] is the Contact Import made before this one, as long as no save has made it the
      * Client's own. A field that still holds what it put there goes back to what it held before,
      * so a second contact takes the place of the first one and a form never mixes the details of
-     * two people. What the Stylist changed after that import stays.
+     * two people. What the Stylist changed after that import stays. A field holds what the import
+     * put there also when it is written another way that a save stores the same ([ContactField.same]):
+     * a save that failed has already shown the number as it is saved, "(512) 917-4528".
      */
     fun copy(form: ContactFields, imported: ImportedContact, last: CopiedContact? = null): CopiedContact {
-        fun withoutLast(field: (ContactFields) -> String): String =
-            if (last != null && field(form) == field(last.after)) field(last.before) else field(form)
+        fun withoutLast(field: ContactField): String {
+            val held = field.of(form)
+            val previous = last ?: return held
+            // Still what that import changed the field to, also as a save stores it: back to what the field held before.
+            val stillImported = field.same(held, field.of(previous.after)) && !field.same(held, field.of(previous.before))
 
-        val before = ContactFields(withoutLast(ContactFields::name), withoutLast(ContactFields::phone), withoutLast(ContactFields::email), withoutLast(ContactFields::address))
+            return if (stillImported) field.of(previous.before) else held
+        }
+
+        val before = ContactFields(
+            name = withoutLast(ContactField.NAME),
+            phone = withoutLast(ContactField.PHONE),
+            email = withoutLast(ContactField.EMAIL),
+            address = withoutLast(ContactField.ADDRESS),
+        )
 
         return CopiedContact(
             before = before,

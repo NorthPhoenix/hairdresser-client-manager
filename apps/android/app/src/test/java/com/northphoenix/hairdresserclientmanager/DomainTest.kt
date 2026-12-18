@@ -20,6 +20,7 @@ import com.northphoenix.hairdresserclientmanager.domain.DeviceContact
 import com.northphoenix.hairdresserclientmanager.domain.ImportedContact
 import com.northphoenix.hairdresserclientmanager.domain.Money
 import com.northphoenix.hairdresserclientmanager.domain.OneLine
+import com.northphoenix.hairdresserclientmanager.domain.PhoneFormat
 import com.northphoenix.hairdresserclientmanager.domain.TextLimits
 import com.northphoenix.hairdresserclientmanager.domain.TimeFormat
 import com.northphoenix.hairdresserclientmanager.domain.weeksOf
@@ -534,6 +535,55 @@ class DomainTest {
             ContactFields("Anna Right", "+1 415 555 0123", "wrong@example.com", "1 Wrong St"),
             ContactImport.copy(first.after, right).after,
         )
+    }
+
+    @Test
+    fun `a second contact import after a failed save takes the first one's details back`() {
+        val wrong = ImportedContact(name = "Anna Wrong", phone = "+1 415 555 0100", address = "1 Wrong St")
+        val first = ContactImport.copy(ContactFields(), wrong)
+
+        // A save shows the number as it is stored before it is sent, and the import stays when the save fails.
+        val afterFailedSave = first.after.copy(phone = PhoneFormat.saved(first.after.phone))
+        assertEquals("(415) 555-0100", afterFailedSave.phone)
+
+        // The right contact has no number: the wrong one's number goes with the rest of it, and the Stylist is asked first.
+        val nameOnly = ImportedContact(name = "Anna Right")
+        assertTrue(ContactImport.asksFirst(afterFailedSave, nameOnly, existingClient = false, last = first))
+        val second = ContactImport.copy(afterFailedSave, nameOnly, first)
+        assertEquals(ContactFields(name = "Anna Right"), second.after)
+        // The save's event: only the name came from the contact now.
+        assertEquals(listOf(ContactField.NAME), ContactImport.keptFields(second.after, second))
+        // A third import, after another failed save, takes back the second one and nothing of the first comes back.
+        val withNumber = ContactImport.copy(afterFailedSave, ImportedContact(name = "Anna Right", phone = "+1 415 555 0123"), first)
+        val withNumberAfterFailedSave = withNumber.after.copy(phone = PhoneFormat.saved(withNumber.after.phone))
+        assertEquals("(415) 555-0123", withNumberAfterFailedSave.phone)
+        val third = ContactImport.copy(withNumberAfterFailedSave, ImportedContact(email = "third@example.com"), withNumber)
+        assertEquals(ContactFields(email = "third@example.com"), third.after)
+
+        // A contact under the same name with no number: asked, as the number would go.
+        val sameNameNoNumber = ImportedContact(name = "Anna Wrong")
+        assertTrue(ContactImport.asksFirst(afterFailedSave, sameNameNoNumber, existingClient = false, last = first))
+        assertEquals(ContactFields(name = "Anna Wrong"), ContactImport.copy(afterFailedSave, sameNameNoNumber, first).after)
+
+        // The same for a name and an address the Stylist only gave a space more.
+        val spaced = afterFailedSave.copy(name = "Anna Wrong ", address = " 1 Wrong St")
+        assertEquals(ContactFields(phone = "+1 415 555 0123"), ContactImport.copy(spaced, ImportedContact(phone = "+1 415 555 0123"), first).after)
+
+        // Another number typed over it is the Stylist's own and stays.
+        val retyped = afterFailedSave.copy(phone = "(415) 555-0199")
+        assertEquals("(415) 555-0199", ContactImport.copy(retyped, nameOnly, first).after.phone)
+        // An existing Client gets the saved number back.
+        val saved = ContactFields(name = "Vera Full", phone = "(415) 555-0177")
+        val overSaved = ContactImport.copy(saved, wrong)
+        val overSavedAfterFailedSave = overSaved.after.copy(phone = PhoneFormat.saved(overSaved.after.phone))
+        assertEquals(
+            ContactFields(name = "Anna Right", phone = "(415) 555-0177"),
+            ContactImport.copy(overSavedAfterFailedSave, nameOnly, overSaved).after,
+        )
+
+        // A number the import did not change stays as the field shows it.
+        val typedFirst = ContactImport.copy(ContactFields(phone = "4155550111"), ImportedContact(name = "Anna Wrong"))
+        assertEquals("(415) 555-0111", ContactImport.copy(typedFirst.after.copy(phone = "(415) 555-0111"), nameOnly, typedFirst).after.phone)
     }
 
     @Test
