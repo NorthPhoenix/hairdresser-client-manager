@@ -13,6 +13,7 @@ import com.northphoenix.hairdresserclientmanager.data.SharedPreferencesAppUpdate
 import com.northphoenix.hairdresserclientmanager.data.SharedPreferencesCalendarConnectionStore
 import com.northphoenix.hairdresserclientmanager.data.SharedPreferencesKeptStylistStore
 import com.northphoenix.hairdresserclientmanager.data.SharedPreferencesReminderStore
+import com.northphoenix.hairdresserclientmanager.data.SharedPreferencesSignOuts
 import com.northphoenix.hairdresserclientmanager.data.SignInTokens
 import com.northphoenix.hairdresserclientmanager.data.TrpcClient
 import com.northphoenix.hairdresserclientmanager.data.UploadThingClient
@@ -56,6 +57,9 @@ class AppContainer(context: Context) {
 
     /** Whose lists to read, as the server last said for the account signed in on this device, so that a start of the app asks for them at once (see `StartingReads`). */
     val keptStylist by lazy { SharedPreferencesKeptStylistStore(appContext) }
+
+    /** How many sign-outs the Stylist has asked for on this device, which what is kept of where they were goes by (see `OpenScreens`). */
+    val signOuts by lazy { SharedPreferencesSignOuts(appContext) }
 
     /** Whether this install was an update of an earlier version, not a fresh one. */
     fun wasUpdatedInPlace(): Boolean = appContext.wasUpdatedInPlace()
