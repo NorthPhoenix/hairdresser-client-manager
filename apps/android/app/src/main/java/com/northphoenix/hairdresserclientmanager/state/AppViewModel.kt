@@ -470,6 +470,14 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
     private val noticeChannel = Channel<Notice>(Channel.BUFFERED)
     val notices = noticeChannel.receiveAsFlow()
 
+    private val _signOuts = MutableStateFlow(container.signOuts.count)
+
+    /**
+     * How many sign-outs the Stylist has asked for on this device. Where they were is kept across a
+     * sign-in under it (see [OpenScreens]): each one leaves nothing of it for the next sign-in.
+     */
+    val signOuts: StateFlow<Int> = _signOuts.asStateFlow()
+
     // Without a buffer for later: a request that no screen is there to take is dropped, not taken up by a screen that comes afterwards.
     private val _appointmentCreationRequests = MutableSharedFlow<String>(extraBufferCapacity = 1)
 
@@ -538,6 +546,8 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
                 .onEach { state ->
                     if (sessionWatch.onState(state)) {
                         forgetDevice()
+                        // Where the Stylist was is not kept for the next sign-in either: the screens, the Calendar's day.
+                        _signOuts.value = container.signOuts.add()
                     }
                 }
                 .distinctUntilChangedBy { (it as? AuthState.SignedIn)?.userId }
@@ -642,7 +652,7 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
                 photos.open(stylist.id)
                 // The day that was selected when Android killed the app in the background, today otherwise.
                 day.follow(clock.zone)
-                _calendarDate.value = savedCalendarDay.take(stylist.id, today.value) ?: today.value
+                _calendarDate.value = savedCalendarDay.take(calendarOwner(stylist.id), today.value) ?: today.value
                 _bootstrap.value = BootstrapState.Ready
 
                 if (stylist.onboardingComplete) {
@@ -1055,8 +1065,11 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
     /** Makes [date] the Calendar's day. It is another key to read (see [calendarKey]): what is on its way for the day before is not shown. */
     private fun showCalendarDay(date: LocalDate) {
         _calendarDate.value = date
-        _stylist.value?.let { savedCalendarDay.keep(it.id, date.takeIf { selected -> selected != today.value }) }
+        _stylist.value?.let { savedCalendarDay.keep(calendarOwner(it.id), date.takeIf { selected -> selected != today.value }) }
     }
+
+    /** Whose the Calendar's saved day is: [stylistId]'s, until a sign-out the Stylist asks for (see [OpenScreens]). */
+    private fun calendarOwner(stylistId: String): String = OpenScreens.key(stylistId, _signOuts.value)
 
     // --- mutation plumbing ---
 

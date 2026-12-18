@@ -23,6 +23,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +43,7 @@ import com.northphoenix.hairdresserclientmanager.domain.TimeFormat
 import com.northphoenix.hairdresserclientmanager.i18n.messageRes
 import com.northphoenix.hairdresserclientmanager.state.AppViewModel
 import com.northphoenix.hairdresserclientmanager.state.BootstrapState
+import com.northphoenix.hairdresserclientmanager.state.OpenScreens
 import com.northphoenix.hairdresserclientmanager.ui.components.EmptyState
 import com.northphoenix.hairdresserclientmanager.ui.components.HcmCard
 import com.northphoenix.hairdresserclientmanager.ui.components.Kicker
@@ -117,12 +120,27 @@ fun HcmApp(container: AppContainer) {
                 LocalAppointmentMonths provides appointmentMonths,
             ) {
                 val authState by viewModel.authState.collectAsStateWithLifecycle()
+                val signOuts by viewModel.signOuts.collectAsStateWithLifecycle()
+                // The screens open when the session ended on its own, kept for that account's next sign-in (see [OpenScreens]).
+                val openScreens = rememberSaveableStateHolder()
+                var openScreensOf by rememberSaveable { mutableStateOf<String?>(null) }
+                val account = (authState as? AuthState.SignedIn)?.userId
+
+                LaunchedEffect(account, signOuts) {
+                    val next = OpenScreens.next(kept = openScreensOf, account = account, signOuts = signOuts)
+
+                    next.drop?.let(openScreens::removeState)
+                    openScreensOf = next.kept
+                }
 
                 when (val state = authState) {
                     AuthState.Loading -> LoadingScreen()
                     is AuthState.Failed -> FailureScreen(message = stringResource(state.messageRes()), onRetry = auth::retry)
                     AuthState.SignedOut -> SignedOutContent(viewModel)
-                    is AuthState.SignedIn -> SignedInContent(viewModel)
+                    is AuthState.SignedIn ->
+                        SignedInContent(viewModel) {
+                            openScreens.SaveableStateProvider(OpenScreens.key(state.userId, signOuts)) { MainNavigation(viewModel) }
+                        }
                 }
             }
         }
@@ -149,8 +167,9 @@ private fun SignedOutContent(viewModel: AppViewModel) {
     }
 }
 
+/** [mainNavigation] is the app itself, once the Stylist's settings are in and onboarding is done. */
 @Composable
-private fun SignedInContent(viewModel: AppViewModel) {
+private fun SignedInContent(viewModel: AppViewModel, mainNavigation: @Composable () -> Unit) {
     val bootstrap by viewModel.bootstrap.collectAsStateWithLifecycle()
     val stylist by viewModel.stylist.collectAsStateWithLifecycle()
     val current = stylist
@@ -162,7 +181,7 @@ private fun SignedInContent(viewModel: AppViewModel) {
         BootstrapState.Ready ->
             when {
                 current == null -> LoadingScreen()
-                current.onboardingComplete -> MainNavigation(viewModel)
+                current.onboardingComplete -> mainNavigation()
                 else -> OnboardingScreen(viewModel, current)
             }
     }
