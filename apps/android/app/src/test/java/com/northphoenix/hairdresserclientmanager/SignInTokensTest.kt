@@ -1,19 +1,23 @@
 package com.northphoenix.hairdresserclientmanager
 
+import com.northphoenix.hairdresserclientmanager.auth.askingAgainWhenDropped
 import com.northphoenix.hairdresserclientmanager.data.ApiException
 import com.northphoenix.hairdresserclientmanager.data.SignInTokens
 import com.northphoenix.hairdresserclientmanager.data.TokenNote
 import com.northphoenix.hairdresserclientmanager.data.TokenUnavailable
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 // The fake clock of the token waits is the test's scheduler.
@@ -388,6 +392,324 @@ class SignInTokensTest {
 
         requests.forEach { assertEquals(refusal, it.await().exceptionOrNull()) }
         assertEquals(1, freshAsked)
+    }
+
+    @Test
+    fun `a kept token that comes within the wait goes out without asking for a new one`() = runTest {
+        var freshAsked = 0
+        val sent = mutableListOf<String?>()
+        val tokens = SignInTokens(account = { "user-a" }, now = { testScheduler.currentTime }) { fresh ->
+            if (fresh) {
+                freshAsked++
+                "token-1"
+            } else {
+                delay(SignInTokens.KEPT_PATIENCE_MS - 1)
+                "kept-token"
+            }
+        }
+
+        assertEquals(listOf<String?>(null), notesOf(tokens) { token -> sent += token; server()(token) })
+        assertEquals(listOf<String?>("kept-token"), sent)
+        assertEquals(0, freshAsked)
+    }
+
+    @Test
+    fun `a kept token slow to come gets a new one asked for alongside, and the request goes with the new one when it comes first`() = runTest {
+        var keptDropped = false
+        val sent = mutableListOf<Pair<Long, String?>>()
+        val tokens = SignInTokens(account = { "user-a" }, now = { testScheduler.currentTime }) { fresh ->
+            if (fresh) {
+                delay(200)
+                "token-1"
+            } else {
+                // Clerk drops its shared fetch as the app comes back to the front.
+                delay(450)
+                keptDropped = true
+                throw ApiException("The sign-in provider dropped the token request.", code = "TOKEN_REQUEST_DROPPED")
+            }
+        }
+
+        val notes = notesOf(tokens) { token -> sent += testScheduler.currentTime to token; server()(token) }
+
+        assertEquals(listOf("kept=slow;kept_ms=300;fresh=ok;fresh_ms=200"), notes)
+        // Out at 100 + 200 ms, not at 450 + 200.
+        assertEquals(listOf<Pair<Long, String?>>(300L to "token-1"), sent)
+        // The kept token was not waited for any longer.
+        advanceUntilIdle()
+        assertEquals(false, keptDropped)
+    }
+
+    @Test
+    fun `a kept token that comes after the wait but before the new one is the one the request carries`() = runTest {
+        var freshCame = false
+        val sent = mutableListOf<Pair<Long, String?>>()
+        val tokens = SignInTokens(account = { "user-a" }, now = { testScheduler.currentTime }) { fresh ->
+            if (fresh) {
+                delay(400)
+                freshCame = true
+                "token-1"
+            } else {
+                delay(250)
+                "kept-token"
+            }
+        }
+
+        val notes = notesOf(tokens) { token -> sent += testScheduler.currentTime to token; server()(token) }
+
+        assertEquals(listOf("kept=late;kept_ms=250;fresh=unused;fresh_ms=150"), notes)
+        assertEquals(listOf<Pair<Long, String?>>(250L to "kept-token"), sent)
+        // The new token was not waited for any longer.
+        advanceUntilIdle()
+        assertEquals(false, freshCame)
+    }
+
+    @Test
+    fun `a slow kept token that comes without one leaves the request waiting for the new one`() = runTest {
+        val tokens = SignInTokens(account = { "user-a" }, now = { testScheduler.currentTime }) { fresh ->
+            if (fresh) {
+                delay(500)
+                "token-1"
+            } else {
+                delay(200)
+                throw ApiException("The sign-in provider dropped the token request.", code = "TOKEN_REQUEST_DROPPED")
+            }
+        }
+
+        assertEquals(listOf("kept=dropped;kept_ms=200;fresh=ok;fresh_ms=500"), notesOf(tokens))
+    }
+
+    @Test
+    fun `a new token asked for alongside that comes without one leaves the request waiting for the slow kept one`() = runTest {
+        val sent = mutableListOf<String?>()
+        val tokens = SignInTokens(account = { "user-a" }, now = { testScheduler.currentTime }) { fresh ->
+            if (fresh) {
+                delay(50)
+                throw TokenUnavailable(TokenNote.FAILED)
+            } else {
+                delay(300)
+                "kept-token"
+            }
+        }
+
+        assertEquals(listOf("kept=late;kept_ms=300;fresh=failed;fresh_ms=50"), notesOf(tokens) { token -> sent += token; server()(token) })
+        assertEquals(listOf<String?>("kept-token"), sent)
+    }
+
+    @Test
+    fun `when neither a slow kept token nor the new one comes, the request goes without one and says why for each`() = runTest {
+        val sent = mutableListOf<String?>()
+        var freshAsked = 0
+        val tokens = SignInTokens(account = { "user-a" }, now = { testScheduler.currentTime }) { fresh ->
+            if (fresh) {
+                freshAsked++
+                delay(300)
+                null
+            } else {
+                delay(12_000)
+                throw TokenUnavailable(TokenNote.FAILED)
+            }
+        }
+
+        val refused = runCatching { tokens.sendingWithNote { token, note -> sent += "$token $note"; server()(token) } }
+
+        assertEquals(refusal, refused.exceptionOrNull())
+        // Out after the kept token's 12 s, not 12 s and then the new one's wait.
+        assertEquals(listOf("null kept=failed;kept_ms=12000;fresh=none;fresh_ms=300"), sent)
+        // Once alongside, and once more after the refusal, as for a request whose kept token failed at once.
+        assertEquals(2, freshAsked)
+    }
+
+    @Test
+    fun `with nobody signed in, a slow kept token is waited for without asking for a new one`() = runTest {
+        var freshAsked = 0
+        val tokens = SignInTokens(now = { testScheduler.currentTime }) { fresh ->
+            if (fresh) {
+                freshAsked++
+                "token-1"
+            } else {
+                delay(1_000)
+                "kept-token"
+            }
+        }
+
+        assertEquals("answered with kept-token", tokens.sending(server()))
+        assertEquals(0, freshAsked)
+    }
+
+    @Test
+    fun `requests whose kept token is slow at the same moment share one new token`() = runTest {
+        var freshAsked = 0
+        val sent = mutableListOf<String?>()
+        val tokens = SignInTokens(account = { "user-a" }) { fresh ->
+            if (fresh) {
+                freshAsked++
+                delay(200)
+                "token-1"
+            } else {
+                awaitCancellation()
+            }
+        }
+
+        val requests = List(3) { async { tokens.sending { token -> sent += token; server()(token) } } }
+
+        requests.forEach { assertEquals("answered with token-1", it.await()) }
+        assertEquals(List(3) { "token-1" }, sent)
+        assertEquals(1, freshAsked)
+    }
+
+    @Test
+    fun `a late kept token that the server refuses is followed by a new one, though the one asked for alongside was not waited for`() = runTest {
+        var freshAsked = 0
+        val sent = mutableListOf<String?>()
+        val tokens = SignInTokens(account = { "user-a" }, now = { testScheduler.currentTime }) { fresh ->
+            when {
+                !fresh -> {
+                    delay(250)
+                    "kept-token"
+                }
+                freshAsked++ == 0 -> {
+                    delay(400)
+                    "token-1"
+                }
+                else -> "token-2"
+            }
+        }
+
+        val notes = notesOf(tokens) { token -> sent += token; server("kept-token")(token) }
+
+        assertEquals(listOf("kept=late;kept_ms=250;fresh=unused;fresh_ms=150", "kept=late;kept_ms=250;fresh=unused;fresh_ms=150;retry_ms=0"), notes)
+        assertEquals(listOf("kept-token", "token-2"), sent)
+        assertEquals(2, freshAsked)
+    }
+
+    @Test
+    fun `a new token asked for alongside a slow kept one is not used after another sign-in`() = runTest {
+        var account: String? = "user-a"
+        val sent = mutableListOf<String?>()
+        val tokens = SignInTokens(account = { account }, now = { testScheduler.currentTime }) { fresh ->
+            if (fresh) {
+                delay(50)
+                // While the new token is on its way.
+                account = "user-b"
+                "token-of-user-a"
+            } else {
+                delay(1_000)
+                null
+            }
+        }
+
+        val refused = runCatching { tokens.sendingWithNote { token, note -> sent += "$token $note"; server()(token) } }
+
+        assertEquals(refusal, refused.exceptionOrNull())
+        assertEquals(listOf("null kept=none;kept_ms=1000;fresh=account_changed;fresh_ms=50"), sent)
+    }
+
+    /**
+     * The kept token as Clerk gives it: from memory when it has one, else from one fetch shared by
+     * everyone asking at the same moment, which everyone waiting on is dropped from when the one who
+     * began it is cancelled; asked through `askingAgainWhenDropped`, as `ClerkAuthGateway` does.
+     */
+    private class FakeClerk(private val fetchMs: Long, private val freshMs: Long) {
+        var kept: String? = null
+        var fetches = 0
+        var freshAsked = 0
+        private var shared: CompletableDeferred<String?>? = null
+
+        suspend fun token(fresh: Boolean): String? =
+            askingAgainWhenDropped {
+                if (fresh) {
+                    freshAsked++
+                    delay(freshMs)
+                    "token-$freshAsked".also { kept = it }
+                } else {
+                    kept ?: shared?.await() ?: fetch()
+                }
+            }
+
+        private suspend fun fetch(): String? {
+            val fetch = CompletableDeferred<String?>().also { shared = it }
+
+            return try {
+                fetches++
+                delay(fetchMs)
+                "fetched-$fetches".also {
+                    kept = it
+                    fetch.complete(it)
+                }
+            } catch (cancelled: CancellationException) {
+                fetch.cancel(cancelled)
+                throw cancelled
+            } finally {
+                if (shared === fetch) shared = null
+            }
+        }
+    }
+
+    @Test
+    fun `requests waiting on a kept token fetch that a request with a new token cancels go out with the new token`() = runTest {
+        val clerk = FakeClerk(fetchMs = 450, freshMs = 200)
+        val tokens = SignInTokens(account = { "user-a" }, now = { testScheduler.currentTime }, provider = clerk::token)
+        val sent = mutableListOf<Pair<Long, String?>>()
+        val notes = mutableListOf<String?>()
+
+        // The first request begins Clerk's fetch of the kept token, and the others wait on it.
+        val requests = List(3) {
+            async { tokens.sendingWithNote { token, note -> sent += testScheduler.currentTime to token; notes += note; server()(token) } }
+        }
+
+        requests.forEach { assertEquals("answered with token-1", it.await()) }
+        assertEquals(List(3) { 300L to "token-1" }, sent)
+        // The first had the new token first; the others, dropped from its fetch, either that or the new token kept by Clerk.
+        assertEquals("kept=slow;kept_ms=300;fresh=ok;fresh_ms=200", notes.first())
+        notes.drop(1).forEach { note ->
+            assertTrue(note, note.orEmpty().matches(Regex("""kept=(slow|late);kept_ms=300;fresh=(ok|unused);fresh_ms=200""")))
+        }
+        assertEquals(1, clerk.freshAsked)
+        // The fetch was cancelled with the request that began it, and none was begun again.
+        assertEquals(1, clerk.fetches)
+    }
+
+    @Test
+    fun `a request cancelled while it waits for a slow kept token and a new one leaves the next request free to ask`() = runTest {
+        var freshAsked = 0
+        val tokens = SignInTokens(account = { "user-a" }) { fresh ->
+            when {
+                !fresh -> awaitCancellation()
+                freshAsked++ == 0 -> awaitCancellation()
+                else -> "token-$freshAsked"
+            }
+        }
+
+        val first = launch { tokens.sending(server()) }
+        delay(150)
+        first.cancel()
+        first.join()
+
+        assertEquals("answered with token-2", tokens.sending(server()))
+        assertEquals(2, freshAsked)
+    }
+
+    @Test
+    fun `a sign-out while the kept token is slow leaves the request waiting for it without asking for a new one`() = runTest {
+        var account: String? = "user-a"
+        var freshAsked = 0
+        val tokens = SignInTokens(account = { account }) { fresh ->
+            if (fresh) {
+                freshAsked++
+                "token-1"
+            } else {
+                delay(500)
+                "kept-token"
+            }
+        }
+
+        launch {
+            delay(50)
+            account = null
+        }
+
+        assertEquals("answered with kept-token", tokens.sending(server()))
+        assertEquals(0, freshAsked)
     }
 
     /** The notes [tokens] gave the requests that [sending] sent, in order: one for each time it went out. */
