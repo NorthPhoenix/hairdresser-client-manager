@@ -624,5 +624,20 @@
         "The Status section of an Appointment's screen is redesigned: a scheduled Appointment has a big green \"Completed\" button with \"Canceled\" and \"No-show\" under it. Once the Appointment is closed, the section shows its status in its colour, and \"Change\" changes it"
       ]
     }
+  },
+  {
+    "versionCode": 45,
+    "versionName": "1.43.0",
+    "date": "2026-12-20",
+    "notes": {
+      "ru": [
+        "Иногда после возвращения в приложение записи обновлялись с задержкой, пока приложение ждало подтверждения входа: теперь в таких случаях они появляются быстрее",
+        "Если сохранить клиента не удалось, а потом через «Импорт из контактов» выбран другой контакт без номера, номер первого контакта больше не остаётся в форме"
+      ],
+      "en": [
+        "Sometimes, coming back to the app, the Appointments were slow to refresh while the app waited for the sign-in to be confirmed: in those cases they now come sooner",
+        "If saving a Client failed and another contact without a number is then picked with \"Import from contacts\", the first contact's number no longer stays in the form"
+      ]
+    }
   }
 ]

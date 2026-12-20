@@ -6,6 +6,12 @@ package com.northphoenix.hairdresserclientmanager.domain
  * showing it; a call or a text goes to its digits ([ClientReminder.recipient]).
  */
 object PhoneFormat {
+    /**
+     * [phone] as a save from the Client Profile form stores it: one line, and a US number as it is shown. The form
+     * shows the number this way as it sends the save, and keeps it so when the save fails.
+     */
+    fun saved(phone: String): String = display(OneLine.clean(phone))
+
     /** [phone] as it is shown everywhere in the app. */
     fun display(phone: String): String {
         val typed = phone.trim()
