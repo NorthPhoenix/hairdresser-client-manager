@@ -43,11 +43,42 @@ function snakeCase(value: string | undefined) {
   return value?.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
 }
 
-const dayMs = 24 * 60 * 60 * 1000;
+const minuteMs = 60 * 1000;
+const hourMs = 60 * minuteMs;
+const dayMs = 24 * hourMs;
 
 /** Days from one time to another, to a tenth: how far ahead an Appointment is, how long a range. */
 function daysBetween(from: Date, to: Date) {
   return Math.round(((to.getTime() - from.getTime()) / dayMs) * 10) / 10;
+}
+
+/**
+ * Whole minutes from now to an Appointment's start, negative once it has started. Finer than
+ * `starts_in_days`, which reads anything within 72 minutes as 0: with it a search tells an
+ * outcome set before the start from one set right after it.
+ */
+function annotateStartsInMinutes(startsAt: Date) {
+  annotate(() => ({ "appointment.starts_in_minutes": Math.round((startsAt.getTime() - Date.now()) / minuteMs) }));
+}
+
+/**
+ * Whether a new Appointment starts at the first full hour after now in the Stylist's timezone:
+ * the start Appointment Creation opens with for today. Kept for a visit written down right after
+ * it happened, it puts that visit up to an hour into the future.
+ */
+function startsAtNextFullHour(startsAt: Date, timeZone: string) {
+  const ahead = startsAt.getTime() - Date.now();
+
+  if (ahead <= 0 || ahead > hourMs || startsAt.getUTCSeconds() !== 0 || startsAt.getUTCMilliseconds() !== 0) {
+    return false;
+  }
+
+  try {
+    // On the hour in the Stylist's timezone, which is not the hour in UTC where the offset has half hours.
+    return Number(new Intl.DateTimeFormat("en-US", { minute: "numeric", timeZone }).format(startsAt)) === 0;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -71,6 +102,7 @@ function annotateStart(startsAt: Date, timeZone: string) {
     // Negative for a visit written down after it happened.
     "appointment.starts_in_days": daysBetween(new Date(), startsAt)
   }));
+  annotateStartsInMinutes(startsAt);
 }
 
 /**
@@ -999,6 +1031,7 @@ export const appointmentRouter = createTRPCRouter({
       "appointment.primary_client_source": input.primaryClientId ? "existing" : "inline"
     }));
     annotateStart(startsAt, ctx.stylist.timezone);
+    annotate(() => ({ "appointment.starts_at_next_full_hour": startsAtNextFullHour(startsAt, ctx.stylist.timezone) }));
 
     if (endsAt && endsAt <= startsAt) {
       throw refusal("BAD_REQUEST", "End time must be after start time.", "end_not_after_start");
@@ -1350,6 +1383,9 @@ export const appointmentRouter = createTRPCRouter({
 
     if (input.startsAt !== undefined) {
       annotateStart(startsAt, ctx.stylist.timezone);
+    } else if (status !== appointment.status) {
+      // How long before or after its start the status was set.
+      annotateStartsInMinutes(startsAt);
     }
 
     // The Travel Fee follows a Scheduled Appointment that changes place: to at home it is added
