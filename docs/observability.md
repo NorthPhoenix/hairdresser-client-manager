@@ -172,7 +172,7 @@ The Android app reloads its lists with a dozen or more requests at once. Apps up
 | --- | --- | --- |
 | `HCM_TELEMETRY` | on | `off` turns off events and export. |
 | `HCM_TELEMETRY_EXPORT` | on | `off` keeps the events but exports no spans. |
-| `HCM_TELEMETRY_SAMPLE_RATE` | `1` | Share of ordinary requests whose event is printed (0 to 1). Failures, refusals, slow requests and chosen Stylists are always printed. |
+| `HCM_TELEMETRY_SAMPLE_RATE` | `1` | Share of ordinary requests whose event is printed (0 to 1). Failures, refusals, slow requests and chosen Stylists are always printed. Below 1, app crash reports (`app.crash.*`) are sampled like any other request, and a sampled-away one is lost: the phone does not keep a report it has sent. |
 | `HCM_TELEMETRY_SLOW_MS` | `1000` | A request at least this long is always printed. |
 | `HCM_TELEMETRY_KEEP_STYLISTS` | none | Comma-separated Stylist ids whose requests are always printed. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | none | Also export spans to this OTLP/HTTP collector. |
@@ -580,6 +580,14 @@ What the code adds to the event for each part of the domain. Rows are sorted by 
 
 | Field | Type | Meaning |
 | --- | --- | --- |
+| `app.crash.kind` | string | A crash or a freeze of the Android app on the Stylist's phone, sent by the app on a later start (`apps/android/.../data/CrashReports.kt`): `crash` (an exception nothing caught; without `.exceptions` and `.frames` when the app could not keep it and only Android noted it), `anr` (a freeze Android ended, "App isn't responding"), `native_crash` (below the app's code), or `other` (a kind this server does not know). Only in the event of `app.reportCrash`, which stores nothing: this event is the record, and the phone forgets a report once it is sent, so with `HCM_TELEMETRY_SAMPLE_RATE` below 1 a crash report can be sampled away for good. Find them with `hcm-logs search 'app.crash.kind?'`. Written by `appRelease.reportCrash`. |
+| `app.crash.happened_at`, `.age_minutes` | string, int | When it happened by the phone's clock, and how long before this report (the app sends it on its next start, as soon as someone is signed in). A report whose answer was lost is sent again at a later start, so count crashes by distinct `happened_at`. Written by same. |
+| `app.crash.version_code`, `.version` | int, string | The app's version that crashed, its code and name (a test build has the code of the release it was made from and a name of its own, `1.43.0-…-test`, whose mapping is not kept). Only for a `crash` the app kept itself (with `.exceptions`): Android does not say it for a freeze, a native crash, or a crash it noted that the app could not keep; take `app.version` of the Stylist's requests around `happened_at`. Written by same. |
+| `app.crash.exceptions` | string[] | Only for a `crash` the app kept itself: the exception's class and its causes', outermost first (at most 5: in a longer chain the first 4 and the innermost, whose frames these are). Never a message, which can hold what was typed. Obfuscated in a release build (see `.frames`). Written by same. |
+| `app.crash.frames` | string[] | The top 20 frames of the stack where it broke (the innermost cause's that has a stack; in a freeze, the main thread's from Android's trace, which can be empty), as Android prints them (each cut to 200 characters). A release build's names are obfuscated and its "lines" are positions in the code: the R8 mapping kept for each published release turns them back (docs/releasing.md, "Reading a crash report"). Written by same. |
+| `app.crash.thread`, `.in_foreground` | string, bool | `main` or `background` (only for a `crash` the app kept itself); whether the app was in front of the Stylist then. Written by same. |
+| `app.crash.dropped_count` | int | Reports the phone did not keep because more were waiting than it keeps (5, the newest). Written by same. |
+| `app.crash.unreadable_line_count` | int | Lines sent as exceptions or frames that do not have the shape of a class name or a frame in ASCII (a message, Russian text), left out of the event. The app sends none; above 0 is a bug to fix in the app. Written by same. |
 | `app.version_changed` | bool | The write changed the version code. Written by `recordAppVersion`. |
 | `app.version_name_valid` | bool | The version name header was valid. Written by `appVersionFromHeaders`. |
 | `app.version_state` | string | `valid`, `absent` (app before 1.4.0) or `invalid` header. Written by `appVersionFromHeaders`. |

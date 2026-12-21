@@ -40,6 +40,9 @@ Home offers the update; after an update, Home shows what changed ("Что нов
    It refuses an APK signed with another key than the published one, or one older than it. It writes the APK as
    `client-manager-<versionName>.apk`, the same file as `client-manager.apk` (where `APP_DOWNLOAD_URL` and `/download`
    point), and then `latest.json`. Within a minute the server offers the new release, with a link to its own file.
+   It also keeps the APK's R8 mapping, from the build that made it, as
+   `~/hcm-backups/mappings/client-manager-<versionName>-mapping.txt.gz`, outside the download folder; without it the
+   crash reports of that release cannot be read (below). It warns when it finds none that belongs to the APK.
 
 Steps 3 and 4 can happen in either order. An APK published before the deploy is offered under the newest release the
 server knows until the deploy brings its notes (a server instance that has read `latest.json` already may take up to half
@@ -49,6 +52,23 @@ that offers no update at all: never one it cannot see. Apps before 1.4.0 offer n
 
 A download server without `latest.json` publishes nothing as far as the server is concerned: run the script once for
 the APK that is there before deploying a server that reads it.
+
+## Reading a crash report
+
+The app sends its crashes and freezes to the server's log (`app.crash.*` in docs/observability.md; `hcm-logs search
+'app.crash.kind?' --since 7d`). A release build's class names are obfuscated and its frames say a position in the
+code, not a line (`s4.d.b(Unknown Source:43)`). The mapping of the release that crashed turns them back: the version
+is `app.crash.version_code` (for a freeze, the `app.version` of the Stylist's requests at the time).
+
+```sh
+zcat ~/hcm-backups/mappings/client-manager-<versionName>-mapping.txt.gz > /tmp/mapping.txt
+# The exceptions and frames of the event, as a stack trace: one "at" line per frame.
+printf '%s\n' 'java.lang.IllegalStateException' '    at s4.d.b(Unknown Source:43)' > /tmp/trace.txt
+~/Android/Sdk/cmdline-tools/latest/bin/retrace /tmp/mapping.txt /tmp/trace.txt
+```
+
+Releases published before the script kept mappings (up to 1.43.0) have none: rebuild that release's commit with the
+same toolchain to get it.
 
 ## Which version a Stylist uses
 
