@@ -13,8 +13,14 @@ const releasesInput = z
 /** What a crash report can say it was: a crash of the app's code, a freeze Android ended ("App isn't responding"), or a crash below it. */
 export const appCrashKinds = ["crash", "anr", "native_crash"] as const;
 
-// One line of a stack, or one exception's class: what the app sends is never longer, so more is cut, not refused.
+// One line of a stack, or one exception's class: what the app sends is never longer.
 const crashLine = z.string().max(1000);
+
+// What a class name and a frame look like (`s4.d.b(Unknown Source:43)`, `java.lang.Thread.sleep(Native method)`,
+// `a.B$c.<init>(B.kt:12)`). The app sends nothing else; a line that is not one (a message, typed text)
+// is left out of the event and counted, whatever an app sends.
+const className = /^[\p{L}\p{N}_$.\-]+$/u;
+const frameLine = /^[\p{L}\p{N}_$.<>\-]+\([\p{L}\p{N}_$. :\-]*\)$/u;
 
 // What the Android app found on the phone about a crash or a freeze (data/CrashReports.kt). Only
 // class names and code locations: never an exception's message, which can hold what was typed.
@@ -24,8 +30,14 @@ const reportCrashInput = z.object({
   kind: z.string().max(40),
   // When it happened, by the phone's clock, in milliseconds since 1970 (the largest a Date holds).
   happenedAt: z.number().int().min(0).max(8_640_000_000_000_000),
-  // The app's version that crashed, when the app knows it (Android does not say it for a freeze).
+  // The app's version that crashed, when the app knows it (Android does not say it for a freeze): a
+  // test build has the version code of the release it was made from and a name of its own.
   versionCode: z.number().int().min(0).max(2_100_000_000).optional().catch(undefined),
+  versionName: z
+    .string()
+    .regex(/^[0-9A-Za-z.+-]{1,50}$/)
+    .optional()
+    .catch(undefined),
   // The exception and its causes, outermost first.
   exceptions: z.array(crashLine).max(50).optional().catch(undefined),
   // The top of the stack where it broke: the innermost cause's, or the main thread's in a freeze.
@@ -74,15 +86,20 @@ export const appReleaseRouter = createTRPCRouter({
    */
   reportCrash: protectedProcedure.input(reportCrashInput).mutation(({ input }) => {
     const kind = (appCrashKinds as readonly string[]).includes(input.kind) ? input.kind : "other";
+    const exceptions = input.exceptions?.filter((line) => className.test(line));
+    const frames = input.frames?.filter((line) => frameLine.test(line));
+    const unreadable = (input.exceptions?.length ?? 0) - (exceptions?.length ?? 0) + (input.frames?.length ?? 0) - (frames?.length ?? 0);
 
     annotate({
       "app.crash.kind": kind,
       "app.crash.happened_at": new Date(input.happenedAt).toISOString(),
       "app.crash.age_minutes": Math.round((Date.now() - input.happenedAt) / 60_000),
       "app.crash.version_code": input.versionCode,
-      "app.crash.exceptions": input.exceptions?.slice(0, 5),
-      "app.crash.frames": input.frames?.slice(0, 20),
-      "app.crash.frame_count": input.frames?.length,
+      "app.crash.version": input.versionName,
+      "app.crash.exceptions": exceptions?.slice(0, 5),
+      "app.crash.frames": frames?.slice(0, 20),
+      "app.crash.frame_count": frames?.length,
+      "app.crash.unreadable_line_count": unreadable > 0 ? unreadable : undefined,
       "app.crash.thread": input.thread,
       "app.crash.in_foreground": input.inForeground,
       "app.crash.dropped_count": input.droppedCount

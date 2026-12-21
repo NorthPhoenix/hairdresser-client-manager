@@ -59,13 +59,15 @@ sha256=$(sha256sum "$apk" | cut -d' ' -f1)
 mapping=${HCM_MAPPING:-"$(dirname "$apk")/../../mapping/release/mapping.txt"}
 mappings=${HCM_MAPPING_FOLDER:-"$HOME/hcm-backups/mappings"}
 map_id=$( (unzip -p "$apk" 'classes*.dex' | grep -a -o -m1 '"pg-map-id":"[0-9a-f]*"' | head -1 | sed 's/.*:"\([0-9a-f]*\)"/\1/') || true)
-if [[ -n $map_id && -f $mapping ]] && head -20 "$mapping" | grep -q -x "# pg_map_id: $map_id"; then
-  mkdir -p "$mappings"
-  gzip -c "$mapping" >"$mappings/.client-manager-$name-mapping.txt.gz.tmp"
-  mv -f "$mappings/.client-manager-$name-mapping.txt.gz.tmp" "$mappings/client-manager-$name-mapping.txt.gz"
-  echo "Kept its R8 mapping as $mappings/client-manager-$name-mapping.txt.gz."
-else
+kept_mapping="$mappings/client-manager-$name-mapping.txt.gz"
+# Never in the way of the release: without it only the release's crash reports cannot be read back.
+if ! [[ -n $map_id && -f $mapping ]] || ! head -20 "$mapping" | grep -q -x "# pg_map_id: $map_id"; then
   echo "publish-apk: warning: no R8 mapping of this APK at $mapping; the frames of its crash reports cannot be read back" >&2
+elif mkdir -p "$mappings" && gzip -c "$mapping" >"$kept_mapping.tmp" && mv -f "$kept_mapping.tmp" "$kept_mapping"; then
+  echo "Kept its R8 mapping as $kept_mapping."
+else
+  rm -f "$kept_mapping.tmp"
+  echo "publish-apk: warning: could not keep the R8 mapping in $mappings; the frames of this release's crash reports cannot be read back" >&2
 fi
 
 # Each file lands whole (copied beside it, then renamed), and latest.json only once the APK it names is there.

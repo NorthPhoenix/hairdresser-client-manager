@@ -3,6 +3,7 @@ package com.northphoenix.hairdresserclientmanager
 import android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED
 import android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
 import android.app.ApplicationExitInfo
+import com.northphoenix.hairdresserclientmanager.data.AndroidCrashes
 import com.northphoenix.hairdresserclientmanager.data.ApiException
 import com.northphoenix.hairdresserclientmanager.data.CrashFormat
 import com.northphoenix.hairdresserclientmanager.data.CrashKind
@@ -12,6 +13,9 @@ import com.northphoenix.hairdresserclientmanager.data.CrashStore
 import com.northphoenix.hairdresserclientmanager.data.HcmApi
 import com.northphoenix.hairdresserclientmanager.data.ProcessExit
 import com.northphoenix.hairdresserclientmanager.data.TrpcClient
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -48,11 +52,12 @@ class CrashReportsTest {
         val middle = IllegalArgumentException("for input", root).apply { stackTrace = frames(3, "Form") }
         val outer = RuntimeException("Unable to save", middle).apply { stackTrace = frames(3, "Screen") }
 
-        val report = CrashFormat.ofException(outer, happenedAt = 1_000L, versionCode = 46, onMainThread = true, inForeground = true)
+        val report = CrashFormat.ofException(outer, happenedAt = 1_000L, versionCode = 46, versionName = "1.44.0", onMainThread = true, inForeground = true)
 
         assertEquals(CrashKind.CRASH, report.kind)
         assertEquals(1_000L, report.happenedAt)
         assertEquals(46, report.versionCode)
+        assertEquals("1.44.0", report.versionName)
         assertEquals(listOf("java.lang.RuntimeException", "java.lang.IllegalArgumentException", "java.lang.NumberFormatException"), report.exceptions)
         assertEquals(CrashFormat.MAX_FRAMES, report.frames.size)
         assertEquals("com.example.Parser.step0(Parser.kt:1)", report.frames.first())
@@ -70,17 +75,19 @@ class CrashReportsTest {
 
         assertEquals(listOf(first, second), CrashFormat.causes(first))
 
-        val report = CrashFormat.ofException(first, 0L, 1, onMainThread = false, inForeground = null)
+        val report = CrashFormat.ofException(first, 0L, 1, "1.0", onMainThread = false, inForeground = null)
         assertEquals("background", report.thread)
         assertEquals(2, report.exceptions.size)
     }
 
     @Test
-    fun aLongChainNamesItsOutermostExceptions() {
-        var error: Throwable = IllegalStateException("root")
+    fun aLongChainNamesItsOutermostExceptionsAndTheOneWhoseFramesItHas() {
+        var error: Throwable = NumberFormatException("root").apply { stackTrace = frames(2, "Root") }
         repeat(7) { error = RuntimeException("wrap $it", error) }
 
-        assertEquals(CrashFormat.MAX_EXCEPTIONS, CrashFormat.ofException(error, 0L, 1, onMainThread = true, inForeground = false).exceptions.size)
+        val report = CrashFormat.ofException(error, 0L, 1, "1.0", onMainThread = true, inForeground = false)
+        assertEquals(List(CrashFormat.MAX_EXCEPTIONS - 1) { "java.lang.RuntimeException" } + "java.lang.NumberFormatException", report.exceptions)
+        assertEquals("com.example.Root.step0(Root.kt:1)", report.frames.first())
     }
 
     @Test
@@ -90,7 +97,7 @@ class CrashReportsTest {
         assertEquals("a.B.c(Unknown Source:5)", CrashFormat.frame(StackTraceElement("a.B", "c", null, 5)))
         assertEquals("a.B.c(Unknown Source)", CrashFormat.frame(StackTraceElement("a.B", "c", null, -1)))
         assertEquals("a.B.c(SourceFile)", CrashFormat.frame(StackTraceElement("a.B", "c", "SourceFile", -1)))
-        assertEquals(300, CrashFormat.frame(StackTraceElement("a." + "B".repeat(400), "c", "B.kt", 1)).length)
+        assertEquals(200, CrashFormat.frame(StackTraceElement("a." + "B".repeat(400), "c", "B.kt", 1)).length)
     }
 
     @Test
@@ -161,12 +168,29 @@ class CrashReportsTest {
         val reports = CrashReports(MemoryStore())
         val anr = ProcessExit(ApplicationExitInfo.REASON_ANR, 500L, IMPORTANCE_FOREGROUND) { emptyList() }
 
-        reports.recordExits(listOf(anr), now = 1_000L)
-        reports.recordExits(listOf(anr), now = 2_000L)
+        reports.recordExits(listOf(anr))
+        reports.recordExits(listOf(anr))
 
         val sent = mutableListOf<CrashReport>()
         runTest { reports.sendPending { report, _ -> sent += report } }
         assertEquals(listOf(500L), sent.map { it.happenedAt })
+
+        // By Android's own times, not the phone's clock: an exit noted after a look, but older than it, is still taken.
+        val late = ProcessExit(ApplicationExitInfo.REASON_CRASH_NATIVE, 600L, IMPORTANCE_FOREGROUND) { emptyList() }
+        reports.recordExits(listOf(late, anr))
+        sent.clear()
+        runTest { reports.sendPending { report, _ -> sent += report } }
+        assertEquals(listOf(600L), sent.map { it.happenedAt })
+    }
+
+    @Test
+    fun aFirstLookWithNoExitsCountsAsALook() = runTest {
+        val reports = CrashReports(MemoryStore())
+        reports.recordExits(emptyList())
+
+        // A crash of the app's code that Android notes later is left to the app's own report.
+        reports.recordExits(listOf(ProcessExit(ApplicationExitInfo.REASON_CRASH, 100L, IMPORTANCE_FOREGROUND) { emptyList() }))
+        assertFalse(reports.hasPending())
     }
 
     @Test
@@ -203,6 +227,7 @@ class CrashReportsTest {
         // The refused one is gone (it would be refused again); the rest wait from the first failure on.
         assertEquals(listOf(100L, 200L), tried)
 
+
         val left = mutableListOf<Long>()
         CrashReports(store).sendPending { report, _ -> left += report.happenedAt }
         assertEquals(listOf(200L, 300L), left)
@@ -218,6 +243,98 @@ class CrashReportsTest {
         val sent = mutableListOf<Int>()
         reports.sendPending { _, dropped -> sent += dropped }
         assertEquals(listOf(1, 0, 0, 0, 0), sent)
+    }
+
+    @Test
+    fun aRefusedReportLeavesTheDroppedCountToTheNextOne() = runTest {
+        val reports = CrashReports(MemoryStore())
+        (1..7).forEach { reports.record(report(it * 100L)) }
+
+        val sent = mutableListOf<Pair<Long, Int>>()
+        reports.sendPending { report, dropped ->
+            if (report.happenedAt == 300L) throw ApiException("refused", code = "BAD_REQUEST")
+            sent += report.happenedAt to dropped
+        }
+
+        assertEquals(listOf(400L to 2, 500L to 0, 600L to 0, 700L to 0), sent)
+    }
+
+    @Test
+    fun reportsWaitForSomeoneToSignIn() = runTest {
+        val reports = CrashReports(MemoryStore())
+        val signedIn = MutableStateFlow(false)
+        val sent = mutableListOf<Long>()
+
+        // Nothing pending: nothing waits.
+        reports.sendWhenSignedIn(signedIn) { report, _ -> sent += report.happenedAt }
+
+        reports.record(report(100L))
+        val sending = launch { reports.sendWhenSignedIn(signedIn) { report, _ -> sent += report.happenedAt } }
+        runCurrent()
+        assertEquals(emptyList<Long>(), sent)
+
+        signedIn.value = true
+        sending.join()
+        assertEquals(listOf(100L), sent)
+
+        // An app without a sign-in sends nothing.
+        reports.record(report(200L))
+        reports.sendWhenSignedIn(null) { report, _ -> sent += report.happenedAt }
+        assertEquals(listOf(100L), sent)
+    }
+
+    @Test
+    fun anUncaughtExceptionIsKeptOnceAndTheAppEndsAsItWouldHave() {
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        val ended = mutableListOf<Throwable>()
+        Thread.setDefaultUncaughtExceptionHandler { _, error -> ended += error }
+
+        try {
+            val store = MemoryStore()
+            val reports = CrashReports(store)
+            AndroidCrashes.catchUncaught(reports, versionCode = 46, versionName = "1.44.0", isMainThread = { true }, inForeground = { false }, now = { 700L })
+
+            val first = IllegalStateException("first")
+            val second = IllegalArgumentException("second")
+            Thread.getDefaultUncaughtExceptionHandler()!!.uncaughtException(Thread.currentThread(), first)
+            Thread.getDefaultUncaughtExceptionHandler()!!.uncaughtException(Thread.currentThread(), second)
+
+            assertEquals(listOf<Throwable>(first, second), ended)
+
+            val kept = mutableListOf<CrashReport>()
+            runTest { reports.sendPending { report, _ -> kept += report } }
+            assertEquals(1, kept.size)
+            assertEquals(listOf("java.lang.IllegalStateException"), kept[0].exceptions)
+            assertEquals(700L, kept[0].happenedAt)
+            assertEquals("main", kept[0].thread)
+            assertEquals(false, kept[0].inForeground)
+            assertEquals("1.44.0", kept[0].versionName)
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+        }
+    }
+
+    @Test
+    fun aFailureToKeepTheCrashStillEndsTheApp() {
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        val ended = mutableListOf<Throwable>()
+        Thread.setDefaultUncaughtExceptionHandler { _, error -> ended += error }
+
+        try {
+            val broken = object : CrashStore {
+                override fun read(): String? = null
+
+                override fun write(value: String) = throw IllegalStateException("disk full")
+            }
+            AndroidCrashes.catchUncaught(CrashReports(broken), 46, "1.44.0", isMainThread = { throw IllegalStateException("no looper") })
+
+            val crash = IllegalStateException("crash")
+            Thread.getDefaultUncaughtExceptionHandler()!!.uncaughtException(Thread.currentThread(), crash)
+
+            assertEquals(listOf<Throwable>(crash), ended)
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+        }
     }
 
     @Test

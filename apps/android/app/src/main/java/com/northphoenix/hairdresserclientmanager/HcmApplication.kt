@@ -13,7 +13,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class HcmApplication : Application(), SingletonImageLoader.Factory {
@@ -23,7 +23,7 @@ class HcmApplication : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         val crashes = CrashReports(SharedPreferencesCrashStore(this))
-        AndroidCrashes.catchUncaught(crashes, BuildConfig.VERSION_CODE)
+        AndroidCrashes.catchUncaught(crashes, BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME)
         container = AppContainer(this)
         reportCrashes(crashes)
     }
@@ -36,13 +36,15 @@ class HcmApplication : Application(), SingletonImageLoader.Factory {
      */
     private fun reportCrashes(crashes: CrashReports) {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            // Apart, so that a phone whose exits cannot be read still sends the crashes the app kept itself.
             try {
                 AndroidCrashes.lookAtExits(this@HcmApplication, crashes)
+            } catch (_: Exception) {
+            }
 
-                if (!crashes.hasPending()) return@launch
-
-                container.auth?.state?.first { it is AuthState.SignedIn } ?: return@launch
-                crashes.sendPending { report, droppedCount -> container.api.reportCrash(report, droppedCount) }
+            try {
+                val signedIn = container.auth?.state?.map { it is AuthState.SignedIn }
+                crashes.sendWhenSignedIn(signedIn) { report, droppedCount -> container.api.reportCrash(report, droppedCount) }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {

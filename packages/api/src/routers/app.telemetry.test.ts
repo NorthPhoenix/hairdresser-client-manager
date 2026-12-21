@@ -64,6 +64,7 @@ describe("app.reportCrash", () => {
         kind: "crash",
         happenedAt,
         versionCode: 46,
+        versionName: "1.44.0",
         exceptions: ["java.lang.IllegalStateException", "java.lang.NumberFormatException"],
         frames,
         thread: "main",
@@ -79,6 +80,7 @@ describe("app.reportCrash", () => {
       "app.crash.happened_at": new Date(happenedAt).toISOString(),
       "app.crash.age_minutes": 90,
       "app.crash.version_code": 46,
+      "app.crash.version": "1.44.0",
       "app.crash.exceptions": ["java.lang.IllegalStateException", "java.lang.NumberFormatException"],
       // The top 20 of them, and how many were sent.
       "app.crash.frames": frames.slice(0, 20),
@@ -88,6 +90,37 @@ describe("app.reportCrash", () => {
       "app.crash.dropped_count": 2
     });
     expect(event["db.query_count"] ?? 0).toBe(0);
+    expect(event).not.toHaveProperty("app.crash.unreadable_line_count");
+  });
+
+  it("takes the frames as Android prints them, and leaves out a line that is not a class or a frame", async () => {
+    const frames = [
+      "java.lang.Thread.sleep(Native method)",
+      "s4.d.b(Unknown Source:43)",
+      "com.northphoenix.hairdresserclientmanager.state.AppViewModel$loadStylist$1.invokeSuspend(AppViewModel.kt:611)",
+      "a.B.<init>(B.kt:12)",
+      "com.foo.Bar.-$$Nest$mstart(Unknown Source:0)",
+      "androidx.compose.runtime.internal.ComposableLambdaImpl.invoke(ComposableLambda.jvm.kt:130)",
+      "Anna Petrova, 10 Client St",
+      "Позвонить завтра в 10:30"
+    ];
+
+    const event = await eventOf(() =>
+      callerFor().app.reportCrash({
+        kind: "crash",
+        happenedAt: Date.now(),
+        exceptions: ["java.lang.IllegalStateException", "Couldn't parse: anna@example.com", "ri.e$a"],
+        frames
+      })
+    );
+
+    expect(event).toMatchObject({
+      "app.crash.exceptions": ["java.lang.IllegalStateException", "ri.e$a"],
+      "app.crash.frames": frames.slice(0, 6),
+      "app.crash.frame_count": 6,
+      "app.crash.unreadable_line_count": 3
+    });
+    expect(JSON.stringify(event)).not.toContain("Позвонить");
   });
 
   it("writes a freeze with only what Android says of it", async () => {
@@ -109,6 +142,7 @@ describe("app.reportCrash", () => {
         // A newer app's values, and text no app sends: left out, not refused, and never in the event.
         thread: "worker",
         versionCode: -1,
+        versionName: "1.44.0 for Anna",
         frames: "s4.d.b(SourceFile:10)",
         message: "Anna Petrova, +1 312 555 0100, anna@example.com"
       } as never)
@@ -117,6 +151,7 @@ describe("app.reportCrash", () => {
     expect(event).toMatchObject({ outcome: "success", "app.crash.kind": "other", "app.crash.age_minutes": 0 });
     expect(event).not.toHaveProperty("app.crash.thread");
     expect(event).not.toHaveProperty("app.crash.version_code");
+    expect(event).not.toHaveProperty("app.crash.version");
     expect(event).not.toHaveProperty("app.crash.frames");
     expect(event).not.toHaveProperty("app.crash.frame_count");
   });
