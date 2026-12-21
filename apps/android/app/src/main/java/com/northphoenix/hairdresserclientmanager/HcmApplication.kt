@@ -37,9 +37,10 @@ class HcmApplication : Application(), SingletonImageLoader.Factory {
     private fun reportCrashes(crashes: CrashReports) {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             // Apart, so that a phone whose exits cannot be read still sends the crashes the app kept itself.
+            // Any Throwable: an Error here would end the app, and again at every start.
             try {
                 AndroidCrashes.lookAtExits(this@HcmApplication, crashes)
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
 
             try {
@@ -47,7 +48,7 @@ class HcmApplication : Application(), SingletonImageLoader.Factory {
                 crashes.sendWhenSignedIn(signedIn) { report, droppedCount -> container.api.reportCrash(report, droppedCount) }
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         }
     }

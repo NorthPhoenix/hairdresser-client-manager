@@ -360,10 +360,10 @@ object AndroidCrashes {
 
         return activities.getHistoricalProcessExitReasons(context.packageName, 0, 0).map { exit ->
             ProcessExit(exit.reason, exit.timestamp, exit.importance) {
-                // Any failure costs the frames, never the look: it would fail again at every start.
+                // Any failure, an Error too, costs the frames, never the look: it would fail again at every start.
                 try {
                     exit.traceInputStream?.bufferedReader()?.use { CrashFormat.mainThreadFrames(it.lineSequence()) }.orEmpty()
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                     emptyList()
                 }
             }
