@@ -67,8 +67,11 @@ object CrashFormat {
     const val MAX_EXCEPTIONS = 5
     const val MAX_FRAMES = 20
 
-    /** A frame longer than this is cut, as the server's log cuts every value (a release build's frames are far shorter). */
-    private const val MAX_FRAME_LENGTH = 200
+    /**
+     * A frame longer than this is cut: the API takes no longer line. The server's log cuts every
+     * value to 200 characters after checking its shape; a release build's frames are far shorter.
+     */
+    private const val MAX_FRAME_LENGTH = 1000
 
     /** An ANR trace is read up to this many lines: the main thread comes first in it. */
     private const val MAX_TRACE_LINES = 20_000
@@ -140,8 +143,9 @@ object CrashFormat {
                 ApplicationExitInfo.REASON_ANR -> CrashKind.ANR
                 ApplicationExitInfo.REASON_CRASH_NATIVE -> CrashKind.NATIVE_CRASH
                 ApplicationExitInfo.REASON_CRASH -> {
-                    // Android notes the exit once the app has kept its report and ended, a moment later.
-                    val own = unmatched.firstOrNull { exit.timestamp - it in -OWN_REPORT_EARLY_MS..OWN_REPORT_LATE_MS }
+                    // Android notes the exit once the app has kept its report and ended, a moment later. The
+                    // exits come newest first, so each takes the newest report near it: in a crash loop, its own.
+                    val own = unmatched.filter { exit.timestamp - it in -OWN_REPORT_EARLY_MS..OWN_REPORT_LATE_MS }.maxOrNull()
                     if (own == null) {
                         CrashKind.CRASH
                     } else {
@@ -237,9 +241,10 @@ class CrashReports(private val store: CrashStore) {
 
     /**
      * The exits Android remembers ([ActivityManager.getHistoricalProcessExitReasons]). The next look
-     * takes those newer than the newest of them, by Android's own times, so that neither a change of
-     * the phone's clock nor an exit Android notes late is missed. Once per start of the app: their
-     * traces are read outside the lock, which a crash may need meanwhile.
+     * takes those newer than the newest of them, by Android's own times, so that an exit Android
+     * notes after a look is not missed (a clock set back hides the exits until it passes that time
+     * again). Once per start of the app: their traces are read outside the lock, which a crash may
+     * need meanwhile.
      */
     fun recordExits(exits: List<ProcessExit>) {
         val (checkedUntil, ownCrashesAt) = synchronized(lock) {

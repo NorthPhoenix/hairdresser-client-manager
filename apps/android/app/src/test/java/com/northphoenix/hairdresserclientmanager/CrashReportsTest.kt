@@ -97,7 +97,7 @@ class CrashReportsTest {
         assertEquals("a.B.c(Unknown Source:5)", CrashFormat.frame(StackTraceElement("a.B", "c", null, 5)))
         assertEquals("a.B.c(Unknown Source)", CrashFormat.frame(StackTraceElement("a.B", "c", null, -1)))
         assertEquals("a.B.c(SourceFile)", CrashFormat.frame(StackTraceElement("a.B", "c", "SourceFile", -1)))
-        assertEquals(200, CrashFormat.frame(StackTraceElement("a." + "B".repeat(400), "c", "B.kt", 1)).length)
+        assertEquals(1000, CrashFormat.frame(StackTraceElement("a." + "B".repeat(1200), "c", "B.kt", 1)).length)
     }
 
     @Test
@@ -178,6 +178,11 @@ class CrashReportsTest {
 
         // A report more than a minute before Android's record is of another crash.
         assertEquals(1, CrashFormat.ofExits(crashes.take(1), checkedUntil = 0L, ownCrashesAt = listOf(60L * second)).size)
+
+        // A loop faster than that: each of Android's records takes the report of its own crash.
+        val loop = listOf(16_100L, 8_100L, 100L).map { ProcessExit(ApplicationExitInfo.REASON_CRASH, it, IMPORTANCE_FOREGROUND) { emptyList() } }
+        assertEquals(emptyList<CrashReport>(), CrashFormat.ofExits(loop, checkedUntil = 0L, ownCrashesAt = listOf(0L, 8_000L, 16_000L)))
+        assertEquals(listOf(100L), CrashFormat.ofExits(loop, checkedUntil = 0L, ownCrashesAt = listOf(8_000L, 16_000L)).map { it.happenedAt })
     }
 
     @Test
