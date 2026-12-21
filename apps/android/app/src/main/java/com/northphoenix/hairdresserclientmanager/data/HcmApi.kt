@@ -84,7 +84,8 @@ class HcmApi(private val trpc: TrpcClient) {
      */
     suspend fun reportCrash(report: CrashReport, droppedCount: Int) {
         val input = buildJsonObject {
-            hcmJson.encodeToJsonElement(CrashReport.serializer(), report).jsonObject.forEach { (key, value) -> put(key, value) }
+            // The process id only tells the phone's own records apart.
+            hcmJson.encodeToJsonElement(CrashReport.serializer(), report).jsonObject.minus("pid").forEach { (key, value) -> put(key, value) }
             if (droppedCount > 0) put("droppedCount", droppedCount)
         }
 

@@ -44,6 +44,9 @@ class CrashReportsTest {
 
     private fun report(at: Long, kind: CrashKind = CrashKind.CRASH) = CrashReport(kind = kind, happenedAt = at)
 
+    /** The app's own reports of crashes, at these times, from before reports named their process. */
+    private fun owns(vararg at: Long) = at.map { CrashReport(CrashKind.CRASH, happenedAt = it, exceptions = listOf("java.lang.IllegalStateException")) }
+
     private fun frames(count: Int, prefix: String) = Array(count) { StackTraceElement("com.example.$prefix", "step$it", "$prefix.kt", it + 1) }
 
     @Test
@@ -163,8 +166,8 @@ class CrashReportsTest {
         assertEquals(emptyList<CrashKind>(), CrashFormat.ofExits(exits, checkedUntil = 500L).map { it.kind })
 
         // A crash the app kept its own report of, a moment before Android noted the exit, is left to that report.
-        assertEquals(listOf(CrashKind.ANR, CrashKind.NATIVE_CRASH), CrashFormat.ofExits(exits, checkedUntil = 150L, ownCrashesAt = listOf(150L)).map { it.kind })
-        assertEquals(listOf(CrashKind.ANR, CrashKind.NATIVE_CRASH), CrashFormat.ofExits(exits, checkedUntil = null, ownCrashesAt = listOf(150L)).map { it.kind })
+        assertEquals(listOf(CrashKind.ANR, CrashKind.NATIVE_CRASH), CrashFormat.ofExits(exits, checkedUntil = 150L, ownCrashes = owns(150L)).map { it.kind })
+        assertEquals(listOf(CrashKind.ANR, CrashKind.NATIVE_CRASH), CrashFormat.ofExits(exits, checkedUntil = null, ownCrashes = owns(150L)).map { it.kind })
     }
 
     @Test
@@ -173,16 +176,16 @@ class CrashReportsTest {
         val crashes = listOf(130L, 70L, 10L).map { ProcessExit(ApplicationExitInfo.REASON_CRASH, it * second, IMPORTANCE_FOREGROUND) { emptyList() } }
 
         // A crash loop: the app kept two of three, and the one before them is far from any.
-        val taken = CrashFormat.ofExits(crashes, checkedUntil = 0L, ownCrashesAt = listOf(69L * second, 129L * second))
+        val taken = CrashFormat.ofExits(crashes, checkedUntil = 0L, ownCrashes = owns(69L * second, 129L * second))
         assertEquals(listOf(10L * second), taken.map { it.happenedAt })
 
         // A report more than a minute before Android's record is of another crash.
-        assertEquals(1, CrashFormat.ofExits(crashes.take(1), checkedUntil = 0L, ownCrashesAt = listOf(60L * second)).size)
+        assertEquals(1, CrashFormat.ofExits(crashes.take(1), checkedUntil = 0L, ownCrashes = owns(60L * second)).size)
 
         // A loop faster than that: each of Android's records takes the report of its own crash.
         val loop = listOf(16_100L, 8_100L, 100L).map { ProcessExit(ApplicationExitInfo.REASON_CRASH, it, IMPORTANCE_FOREGROUND) { emptyList() } }
-        assertEquals(emptyList<CrashReport>(), CrashFormat.ofExits(loop, checkedUntil = 0L, ownCrashesAt = listOf(0L, 8_000L, 16_000L)))
-        assertEquals(listOf(100L), CrashFormat.ofExits(loop, checkedUntil = 0L, ownCrashesAt = listOf(8_000L, 16_000L)).map { it.happenedAt })
+        assertEquals(emptyList<CrashReport>(), CrashFormat.ofExits(loop, checkedUntil = 0L, ownCrashes = owns(0L, 8_000L, 16_000L)))
+        assertEquals(listOf(100L), CrashFormat.ofExits(loop, checkedUntil = 0L, ownCrashes = owns(8_000L, 16_000L)).map { it.happenedAt })
     }
 
     @Test
@@ -222,6 +225,87 @@ class CrashReportsTest {
         val sent = mutableListOf<CrashReport>()
         reports.sendPending { report, _ -> sent += report }
         assertEquals(listOf(own, CrashReport(CrashKind.CRASH, happenedAt = 300_000L, inForeground = true)), sent)
+    }
+
+    @Test
+    fun androidsRecordOfACrashIsMatchedByItsProcessEvenMuchLater() {
+        val minute = 60_000L
+        val own = CrashReport(CrashKind.CRASH, happenedAt = 10 * minute, exceptions = listOf("java.lang.IllegalStateException"), pid = 4242)
+        // The "app has stopped" dialog stayed open for 20 minutes: the process ended, and Android noted it, then.
+        val exit = ProcessExit(ApplicationExitInfo.REASON_CRASH, 30 * minute, IMPORTANCE_FOREGROUND, pid = 4242) { emptyList() }
+
+        assertEquals(emptyList<CrashReport>(), CrashFormat.ofExits(listOf(exit), checkedUntil = 0L, ownCrashes = listOf(own)))
+
+        // Another process, however close in time, is another crash.
+        val other = ProcessExit(ApplicationExitInfo.REASON_CRASH, 10 * minute + 500, IMPORTANCE_FOREGROUND, pid = 5151) { emptyList() }
+        assertEquals(1, CrashFormat.ofExits(listOf(other), checkedUntil = 0L, ownCrashes = listOf(own)).size)
+    }
+
+    @Test
+    fun theProcessIsKeptOnThePhoneAndNotSent() = runTest {
+        val report = CrashFormat.ofException(IllegalStateException("x"), 1L, 46, "1.44.0", onMainThread = true, inForeground = true, pid = 4242)
+        assertEquals(4242, report.pid)
+
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse.Builder().body("""{"result":{"data":{"recorded":true}}}""").build())
+            HcmApi(TrpcClient(server.url("/api/trpc").toString(), OkHttpClient()) { "token-1" }).reportCrash(report, droppedCount = 0)
+
+            val input = Json.parseToJsonElement(server.takeRequest().body!!.utf8()).jsonObject
+            assertFalse(input.containsKey("pid"))
+        }
+    }
+
+    @Test
+    fun framesComeFromTheInnermostCauseThatHasAny() {
+        val bare = IllegalStateException("cancelled").apply { stackTrace = emptyArray() }
+        val outer = RuntimeException("wrap", bare).apply { stackTrace = frames(3, "Caller") }
+
+        val report = CrashFormat.ofException(outer, 0L, 1, "1.0", onMainThread = true, inForeground = null)
+        assertEquals(listOf("java.lang.RuntimeException", "java.lang.IllegalStateException"), report.exceptions)
+        assertEquals("com.example.Caller.step0(Caller.kt:1)", report.frames.first())
+    }
+
+    @Test
+    fun aSecondThreadCrashingMeanwhileWaitsForTheFirstReport() {
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        val ended = java.util.Collections.synchronizedList(mutableListOf<Throwable>())
+        Thread.setDefaultUncaughtExceptionHandler { _, error -> ended += error }
+
+        try {
+            val writing = java.util.concurrent.CountDownLatch(1)
+            val release = java.util.concurrent.CountDownLatch(1)
+            val slow = object : CrashStore {
+                @Volatile var value: String? = null
+
+                override fun read(): String? = value
+
+                override fun write(value: String) {
+                    writing.countDown()
+                    release.await()
+                    this.value = value
+                }
+            }
+            AndroidCrashes.catchUncaught(CrashReports(slow), 46, "1.44.0", isMainThread = { false }, inForeground = { true }, now = { 5L }, pid = { 4242 })
+            val handler = Thread.getDefaultUncaughtExceptionHandler()!!
+
+            val first = Thread { handler.uncaughtException(Thread.currentThread(), IllegalStateException("first")) }.apply { start() }
+            writing.await()
+            val second = Thread { handler.uncaughtException(Thread.currentThread(), IllegalArgumentException("second")) }.apply { start() }
+            second.join(300)
+
+            // The second has not ended the app while the first one's report is being kept.
+            assertTrue(ended.isEmpty())
+
+            release.countDown()
+            first.join(2_000)
+            second.join(2_000)
+            assertEquals(2, ended.size)
+            assertTrue(slow.value!!.contains("java.lang.IllegalStateException"))
+            assertTrue(slow.value!!.contains("4242"))
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+        }
     }
 
     @Test
