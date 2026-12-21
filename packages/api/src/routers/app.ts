@@ -16,11 +16,12 @@ export const appCrashKinds = ["crash", "anr", "native_crash"] as const;
 // One line of a stack, or one exception's class: what the app sends is never longer.
 const crashLine = z.string().max(1000);
 
-// What a class name and a frame look like (`s4.d.b(Unknown Source:43)`, `java.lang.Thread.sleep(Native method)`,
-// `a.B$c.<init>(B.kt:12)`). The app sends nothing else; a line that is not one (a message, typed text)
-// is left out of the event and counted, whatever an app sends.
-const className = /^[\p{L}\p{N}_$.\-]+$/u;
-const frameLine = /^[\p{L}\p{N}_$.<>\-]+\([\p{L}\p{N}_$. :\-]*\)$/u;
+// What a class name and a frame look like (`gz1`, `java.lang.IllegalStateException`; `s4.d.b(Unknown Source:43)`,
+// `java.lang.Thread.sleep(Native method)`, `a.B$c.<init>(B.kt:12)`): ASCII names, as the app's code and its
+// libraries have. The app sends nothing else. A line of another shape (a message, Russian text) is left out
+// of the event and counted; this checks the shape only, the app keeps what was typed out of a report.
+const className = /^[A-Za-z0-9_$.-]+$/;
+const frameLine = /^[A-Za-z0-9_$.<>-]+\([A-Za-z0-9_$. :-]*\)$/;
 
 // What the Android app found on the phone about a crash or a freeze (data/CrashReports.kt). Only
 // class names and code locations: never an exception's message, which can hold what was typed.
@@ -98,7 +99,6 @@ export const appReleaseRouter = createTRPCRouter({
       "app.crash.version": input.versionName,
       "app.crash.exceptions": exceptions?.slice(0, 5),
       "app.crash.frames": frames?.slice(0, 20),
-      "app.crash.frame_count": frames?.length,
       "app.crash.unreadable_line_count": unreadable > 0 ? unreadable : undefined,
       "app.crash.thread": input.thread,
       "app.crash.in_foreground": input.inForeground,

@@ -134,7 +134,7 @@ class CrashReportsTest {
     }
 
     @Test
-    fun exitsAreTakenOnceAndACrashOfTheAppsCodeOnlyFromBeforeItReportedItsOwn() {
+    fun exitsAreTakenOnceAndACrashOfTheAppsCodeOnlyWhenTheAppHasNoReportOfIt() {
         var traceReads = 0
         fun exit(reason: Int, at: Long, importance: Int = IMPORTANCE_FOREGROUND) =
             ProcessExit(reason, at, importance) {
@@ -157,10 +157,27 @@ class CrashReportsTest {
         assertEquals(emptyList<String>(), first[1].frames)
         assertEquals(1, traceReads)
 
-        // Later looks take only what came since, and leave a crash of the app's code to its own report.
-        assertEquals(listOf(CrashKind.ANR, CrashKind.NATIVE_CRASH), CrashFormat.ofExits(exits, checkedUntil = 150L).map { it.kind })
+        // Later looks take only what came since.
+        assertEquals(listOf(CrashKind.ANR, CrashKind.NATIVE_CRASH, CrashKind.CRASH), CrashFormat.ofExits(exits, checkedUntil = 150L).map { it.kind })
         assertEquals(listOf(CrashKind.ANR), CrashFormat.ofExits(exits, checkedUntil = 300L).map { it.kind })
         assertEquals(emptyList<CrashKind>(), CrashFormat.ofExits(exits, checkedUntil = 500L).map { it.kind })
+
+        // A crash the app kept its own report of, a moment before Android noted the exit, is left to that report.
+        assertEquals(listOf(CrashKind.ANR, CrashKind.NATIVE_CRASH), CrashFormat.ofExits(exits, checkedUntil = 150L, ownCrashesAt = listOf(150L)).map { it.kind })
+        assertEquals(listOf(CrashKind.ANR, CrashKind.NATIVE_CRASH), CrashFormat.ofExits(exits, checkedUntil = null, ownCrashesAt = listOf(150L)).map { it.kind })
+    }
+
+    @Test
+    fun eachOwnReportStandsForOneOfAndroidsCrashes() {
+        val second = 1_000L
+        val crashes = listOf(130L, 70L, 10L).map { ProcessExit(ApplicationExitInfo.REASON_CRASH, it * second, IMPORTANCE_FOREGROUND) { emptyList() } }
+
+        // A crash loop: the app kept two of three, and the one before them is far from any.
+        val taken = CrashFormat.ofExits(crashes, checkedUntil = 0L, ownCrashesAt = listOf(69L * second, 129L * second))
+        assertEquals(listOf(10L * second), taken.map { it.happenedAt })
+
+        // A report more than a minute before Android's record is of another crash.
+        assertEquals(1, CrashFormat.ofExits(crashes.take(1), checkedUntil = 0L, ownCrashesAt = listOf(60L * second)).size)
     }
 
     @Test
@@ -184,13 +201,27 @@ class CrashReportsTest {
     }
 
     @Test
-    fun aFirstLookWithNoExitsCountsAsALook() = runTest {
+    fun aCrashTheAppKeptIsReportedOnceAndOneItMissedFromAndroid() = runTest {
         val reports = CrashReports(MemoryStore())
         reports.recordExits(emptyList())
 
-        // A crash of the app's code that Android notes later is left to the app's own report.
-        reports.recordExits(listOf(ProcessExit(ApplicationExitInfo.REASON_CRASH, 100L, IMPORTANCE_FOREGROUND) { emptyList() }))
-        assertFalse(reports.hasPending())
+        val own = CrashFormat.ofException(IllegalStateException("x"), 100_000L, 46, "1.44.0", onMainThread = true, inForeground = true)
+        reports.record(own)
+        reports.recordExits(
+            listOf(
+                ProcessExit(ApplicationExitInfo.REASON_CRASH, 300_000L, IMPORTANCE_FOREGROUND) { emptyList() },
+                ProcessExit(ApplicationExitInfo.REASON_CRASH, 101_000L, IMPORTANCE_FOREGROUND) { emptyList() },
+            ),
+        )
+
+        val sent = mutableListOf<CrashReport>()
+        reports.sendPending { report, _ -> sent += report }
+        assertEquals(listOf(own, CrashReport(CrashKind.CRASH, happenedAt = 300_000L, inForeground = true)), sent)
+    }
+
+    @Test
+    fun aThreadAndroidCannotNameIsLeftOut() {
+        assertEquals(null, CrashFormat.ofException(IllegalStateException("x"), 0L, 1, "1.0", onMainThread = null, inForeground = null).thread)
     }
 
     @Test

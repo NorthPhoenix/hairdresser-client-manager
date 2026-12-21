@@ -73,7 +73,11 @@ object CrashFormat {
     /** An ANR trace is read up to this many lines: the main thread comes first in it. */
     private const val MAX_TRACE_LINES = 20_000
 
-    fun ofException(error: Throwable, happenedAt: Long, versionCode: Int, versionName: String, onMainThread: Boolean, inForeground: Boolean?): CrashReport {
+    /** How far from Android's record of a crash the app's own report of it can be. */
+    private const val OWN_REPORT_EARLY_MS = 5_000L
+    private const val OWN_REPORT_LATE_MS = 60_000L
+
+    fun ofException(error: Throwable, happenedAt: Long, versionCode: Int, versionName: String, onMainThread: Boolean?, inForeground: Boolean?): CrashReport {
         val chain = causes(error)
         // A long chain keeps its outermost exceptions and the innermost one, whose frames these are.
         val named = if (chain.size <= MAX_EXCEPTIONS) chain else chain.take(MAX_EXCEPTIONS - 1) + chain.last()
@@ -86,7 +90,7 @@ object CrashFormat {
             exceptions = named.map { it.javaClass.name },
             // The innermost cause is where it broke; the exceptions around it only carried it out.
             frames = chain.last().stackTrace.take(MAX_FRAMES).map(::frame),
-            thread = if (onMainThread) "main" else "background",
+            thread = onMainThread?.let { if (it) "main" else "background" },
             inForeground = inForeground,
         )
     }
@@ -124,15 +128,27 @@ object CrashFormat {
     /**
      * The exits since [checkedUntil] that were a crash or a freeze, newest first as Android lists
      * them. A crash of the app's code is reported by the app itself as it happens, with its
-     * exception ([ofException]), so an exit for it is taken only at the first check ([checkedUntil]
-     * null), for the crashes from before the app reported its own.
+     * exception ([ofException]); Android's record of it is taken only when no such report waits for
+     * it ([ownCrashesAt], the times of those reports): a crash before the app could keep it, while
+     * keeping it failed, or from before the app kept its own.
      */
-    fun ofExits(exits: List<ProcessExit>, checkedUntil: Long?): List<CrashReport> =
-        exits.filter { checkedUntil == null || it.timestamp > checkedUntil }.mapNotNull { exit ->
+    fun ofExits(exits: List<ProcessExit>, checkedUntil: Long?, ownCrashesAt: List<Long> = emptyList()): List<CrashReport> {
+        val unmatched = ownCrashesAt.sorted().toMutableList()
+
+        return exits.filter { checkedUntil == null || it.timestamp > checkedUntil }.mapNotNull { exit ->
             val kind = when (exit.reason) {
                 ApplicationExitInfo.REASON_ANR -> CrashKind.ANR
                 ApplicationExitInfo.REASON_CRASH_NATIVE -> CrashKind.NATIVE_CRASH
-                ApplicationExitInfo.REASON_CRASH -> CrashKind.CRASH.takeIf { checkedUntil == null }
+                ApplicationExitInfo.REASON_CRASH -> {
+                    // Android notes the exit once the app has kept its report and ended, a moment later.
+                    val own = unmatched.firstOrNull { exit.timestamp - it in -OWN_REPORT_EARLY_MS..OWN_REPORT_LATE_MS }
+                    if (own == null) {
+                        CrashKind.CRASH
+                    } else {
+                        unmatched.remove(own)
+                        null
+                    }
+                }
                 else -> null
             } ?: return@mapNotNull null
 
@@ -143,6 +159,7 @@ object CrashFormat {
                 inForeground = exit.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND,
             )
         }
+    }
 
     /**
      * The top of the main thread's stack in an ANR trace (Android's dump of every thread), as
@@ -225,8 +242,10 @@ class CrashReports(private val store: CrashStore) {
      * traces are read outside the lock, which a crash may need meanwhile.
      */
     fun recordExits(exits: List<ProcessExit>) {
-        val checkedUntil = synchronized(lock) { read().exitsCheckedUntil }
-        val found = CrashFormat.ofExits(exits, checkedUntil)
+        val (checkedUntil, ownCrashesAt) = synchronized(lock) {
+            read().let { book -> book.exitsCheckedUntil to book.pending.filter { it.kind == CrashKind.CRASH && it.exceptions.isNotEmpty() }.map { it.happenedAt } }
+        }
+        val found = CrashFormat.ofExits(exits, checkedUntil, ownCrashesAt)
         val newest = maxOf(checkedUntil ?: 0L, exits.maxOfOrNull { it.timestamp } ?: 0L)
 
         change { book -> book.withAll(found).copy(exitsCheckedUntil = maxOf(book.exitsCheckedUntil ?: 0L, newest)) }
@@ -312,7 +331,9 @@ object AndroidCrashes {
             // Nothing here may stop the app from ending as it would have; a crash inside this is not kept.
             if (recorded.compareAndSet(false, true)) {
                 try {
-                    reports.record(CrashFormat.ofException(error, now(), versionCode, versionName, isMainThread(thread), inForeground()))
+                    // A question Android cannot answer now costs only its answer, not the report.
+                    val onMainThread = runCatching { isMainThread(thread) }.getOrNull()
+                    reports.record(CrashFormat.ofException(error, now(), versionCode, versionName, onMainThread, runCatching { inForeground() }.getOrNull()))
                 } catch (_: Throwable) {
                 }
             }
@@ -334,9 +355,10 @@ object AndroidCrashes {
 
         return activities.getHistoricalProcessExitReasons(context.packageName, 0, 0).map { exit ->
             ProcessExit(exit.reason, exit.timestamp, exit.importance) {
+                // Any failure costs the frames, never the look: it would fail again at every start.
                 try {
                     exit.traceInputStream?.bufferedReader()?.use { CrashFormat.mainThreadFrames(it.lineSequence()) }.orEmpty()
-                } catch (_: IOException) {
+                } catch (_: Exception) {
                     emptyList()
                 }
             }

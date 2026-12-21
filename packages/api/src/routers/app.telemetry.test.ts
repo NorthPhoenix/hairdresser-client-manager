@@ -82,9 +82,8 @@ describe("app.reportCrash", () => {
       "app.crash.version_code": 46,
       "app.crash.version": "1.44.0",
       "app.crash.exceptions": ["java.lang.IllegalStateException", "java.lang.NumberFormatException"],
-      // The top 20 of them, and how many were sent.
+      // The top 20 of them.
       "app.crash.frames": frames.slice(0, 20),
-      "app.crash.frame_count": 24,
       "app.crash.thread": "main",
       "app.crash.in_foreground": true,
       "app.crash.dropped_count": 2
@@ -102,25 +101,25 @@ describe("app.reportCrash", () => {
       "com.foo.Bar.-$$Nest$mstart(Unknown Source:0)",
       "androidx.compose.runtime.internal.ComposableLambdaImpl.invoke(ComposableLambda.jvm.kt:130)",
       "Anna Petrova, 10 Client St",
-      "Позвонить завтра в 10:30"
+      "Позвонить завтра в 10:30",
+      "Анна.Иванова(позвонить 10:30)"
     ];
 
     const event = await eventOf(() =>
       callerFor().app.reportCrash({
         kind: "crash",
         happenedAt: Date.now(),
-        exceptions: ["java.lang.IllegalStateException", "Couldn't parse: anna@example.com", "ri.e$a"],
+        exceptions: ["java.lang.IllegalStateException", "Couldn't parse: anna@example.com", "ri.e$a", "gz1", "Анна"],
         frames
       })
     );
 
     expect(event).toMatchObject({
-      "app.crash.exceptions": ["java.lang.IllegalStateException", "ri.e$a"],
+      "app.crash.exceptions": ["java.lang.IllegalStateException", "ri.e$a", "gz1"],
       "app.crash.frames": frames.slice(0, 6),
-      "app.crash.frame_count": 6,
-      "app.crash.unreadable_line_count": 3
+      "app.crash.unreadable_line_count": 5
     });
-    expect(JSON.stringify(event)).not.toContain("Позвонить");
+    expect(JSON.stringify(event)).not.toMatch(/Позвонить|позвонить|Анна/);
   });
 
   it("writes a freeze with only what Android says of it", async () => {
@@ -128,7 +127,7 @@ describe("app.reportCrash", () => {
       callerFor().app.reportCrash({ kind: "anr", happenedAt: Date.now() - 5 * minutes, frames: ["android.os.MessageQueue.nativePollOnce(Native Method)"], inForeground: true })
     );
 
-    expect(event).toMatchObject({ "app.crash.kind": "anr", "app.crash.age_minutes": 5, "app.crash.frame_count": 1 });
+    expect(event).toMatchObject({ "app.crash.kind": "anr", "app.crash.age_minutes": 5, "app.crash.frames": ["android.os.MessageQueue.nativePollOnce(Native Method)"] });
     expect(event).not.toHaveProperty("app.crash.version_code");
     expect(event).not.toHaveProperty("app.crash.exceptions");
     expect(event).not.toHaveProperty("app.crash.thread");
@@ -153,7 +152,6 @@ describe("app.reportCrash", () => {
     expect(event).not.toHaveProperty("app.crash.version_code");
     expect(event).not.toHaveProperty("app.crash.version");
     expect(event).not.toHaveProperty("app.crash.frames");
-    expect(event).not.toHaveProperty("app.crash.frame_count");
   });
 
   it("refuses a report without the time it happened", async () => {
