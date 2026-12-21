@@ -5,6 +5,12 @@
 #   client-manager.apk                 the same file, for links that name no version
 #   latest.json                        which release is published, written last
 #
+# and keeps the APK's R8 mapping, which turns the obfuscated frames of the app's crash reports
+# (`app.crash.frames` in the server log) back into code, outside the download folder, which anyone
+# can read: ~/hcm-backups/mappings/client-manager-<versionName>-mapping.txt.gz (HCM_MAPPING_FOLDER).
+# The mapping is taken from the build that made the APK (HCM_MAPPING names another file) and kept
+# only when it is that APK's own.
+#
 # The API offers an update only up to the release latest.json names, and links to its own file
 # (docs/adr/0018), so the order of the deploy and this step does not matter any more.
 #
@@ -48,6 +54,19 @@ fi
 
 file="client-manager-$name.apk"
 sha256=$(sha256sum "$apk" | cut -d' ' -f1)
+
+# R8 writes the id of its mapping into the APK's code and at the top of the mapping.
+mapping=${HCM_MAPPING:-"$(dirname "$apk")/../../mapping/release/mapping.txt"}
+mappings=${HCM_MAPPING_FOLDER:-"$HOME/hcm-backups/mappings"}
+map_id=$( (unzip -p "$apk" 'classes*.dex' | grep -a -o -m1 '"pg-map-id":"[0-9a-f]*"' | head -1 | sed 's/.*:"\([0-9a-f]*\)"/\1/') || true)
+if [[ -n $map_id && -f $mapping ]] && head -20 "$mapping" | grep -q -x "# pg_map_id: $map_id"; then
+  mkdir -p "$mappings"
+  gzip -c "$mapping" >"$mappings/.client-manager-$name-mapping.txt.gz.tmp"
+  mv -f "$mappings/.client-manager-$name-mapping.txt.gz.tmp" "$mappings/client-manager-$name-mapping.txt.gz"
+  echo "Kept its R8 mapping as $mappings/client-manager-$name-mapping.txt.gz."
+else
+  echo "publish-apk: warning: no R8 mapping of this APK at $mapping; the frames of its crash reports cannot be read back" >&2
+fi
 
 # Each file lands whole (copied beside it, then renamed), and latest.json only once the APK it names is there.
 publish() {

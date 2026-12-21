@@ -1,0 +1,325 @@
+package com.northphoenix.hairdresserclientmanager.data
+
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
+import android.content.Context
+import android.os.Build
+import android.os.Looper
+import androidx.annotation.RequiresApi
+import androidx.core.content.edit
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import java.io.IOException
+import java.util.Collections
+import java.util.IdentityHashMap
+
+/** What a [CrashReport] is of: the API's `app.crash.kind`. */
+@Serializable
+enum class CrashKind {
+    /** An exception that nothing caught, which ends the app. */
+    @SerialName("crash")
+    CRASH,
+
+    /** A freeze that Android ended ("App isn't responding"): the main thread did not answer for seconds. */
+    @SerialName("anr")
+    ANR,
+
+    /** A crash below the app's own code (a library's native code, or the runtime itself). */
+    @SerialName("native_crash")
+    NATIVE_CRASH,
+}
+
+/**
+ * A crash or a freeze of the app on this phone, kept on the phone until the API has it
+ * (`app.reportCrash`, whose wide event is the record: `app.crash.*` in docs/observability.md).
+ * It holds class names and code locations only, never an exception's message, which can hold what
+ * was typed. A release build's names are obfuscated; the R8 mapping kept for each published release
+ * turns them back (docs/releasing.md).
+ */
+@Serializable
+data class CrashReport(
+    val kind: CrashKind,
+    /** When it happened, by this phone's clock. */
+    val happenedAt: Long,
+    /** The app's version that crashed. Android does not say it for a freeze or a native crash. */
+    val versionCode: Int? = null,
+    /** The exception's class and its causes', outermost first. */
+    val exceptions: List<String> = emptyList(),
+    /** The top of the stack where it broke: the innermost cause's, or the main thread's in a freeze. */
+    val frames: List<String> = emptyList(),
+    /** `main` or `background`: the thread the exception ended. */
+    val thread: String? = null,
+    /** Whether the app was in front of the Stylist then. */
+    val inForeground: Boolean? = null,
+)
+
+/** A process of this app that ended, as Android remembers it ([ApplicationExitInfo]). [mainThreadFrames] reads its trace, only when asked. */
+class ProcessExit(val reason: Int, val timestamp: Long, val importance: Int, val mainThreadFrames: () -> List<String>)
+
+/** Turns what Android says about a crash or a freeze into a [CrashReport]. */
+object CrashFormat {
+    const val MAX_EXCEPTIONS = 5
+    const val MAX_FRAMES = 20
+
+    /** A frame longer than this is cut: the API takes no line over 1000 characters. */
+    private const val MAX_FRAME_LENGTH = 300
+
+    /** An ANR trace is read up to this many lines: the main thread comes first in it. */
+    private const val MAX_TRACE_LINES = 20_000
+
+    fun ofException(error: Throwable, happenedAt: Long, versionCode: Int, onMainThread: Boolean, inForeground: Boolean?): CrashReport {
+        val chain = causes(error)
+
+        return CrashReport(
+            kind = CrashKind.CRASH,
+            happenedAt = happenedAt,
+            versionCode = versionCode,
+            exceptions = chain.take(MAX_EXCEPTIONS).map { it.javaClass.name },
+            // The innermost cause is where it broke; the exceptions around it only carried it out.
+            frames = chain.last().stackTrace.take(MAX_FRAMES).map(::frame),
+            thread = if (onMainThread) "main" else "background",
+            inForeground = inForeground,
+        )
+    }
+
+    /** The exception and its causes, outermost first, each once (a cause can name an exception before it). */
+    fun causes(error: Throwable): List<Throwable> {
+        val seen = Collections.newSetFromMap(IdentityHashMap<Throwable, Boolean>())
+        val chain = mutableListOf<Throwable>()
+        var current: Throwable? = error
+
+        while (current != null && seen.add(current)) {
+            chain += current
+            current = current.cause
+        }
+
+        return chain
+    }
+
+    /**
+     * As Android prints a frame, `class.method(File.kt:12)`, the same on the JVM of the tests. A
+     * release build keeps no file names, and its "line" is a position in the code that the R8
+     * mapping turns into the line: `s4.d.b(Unknown Source:43)`.
+     */
+    fun frame(element: StackTraceElement): String {
+        val file = element.fileName ?: "Unknown Source"
+        val where = when {
+            element.isNativeMethod -> "Native Method"
+            element.lineNumber >= 0 -> "$file:${element.lineNumber}"
+            else -> file
+        }
+
+        return "${element.className}.${element.methodName}($where)".take(MAX_FRAME_LENGTH)
+    }
+
+    /**
+     * The exits since [checkedUntil] that were a crash or a freeze, newest first as Android lists
+     * them. A crash of the app's code is reported by the app itself as it happens, with its
+     * exception ([ofException]), so an exit for it is taken only at the first check ([checkedUntil]
+     * null), for the crashes from before the app reported its own.
+     */
+    fun ofExits(exits: List<ProcessExit>, checkedUntil: Long?): List<CrashReport> =
+        exits.filter { checkedUntil == null || it.timestamp > checkedUntil }.mapNotNull { exit ->
+            val kind = when (exit.reason) {
+                ApplicationExitInfo.REASON_ANR -> CrashKind.ANR
+                ApplicationExitInfo.REASON_CRASH_NATIVE -> CrashKind.NATIVE_CRASH
+                ApplicationExitInfo.REASON_CRASH -> CrashKind.CRASH.takeIf { checkedUntil == null }
+                else -> null
+            } ?: return@mapNotNull null
+
+            CrashReport(
+                kind = kind,
+                happenedAt = exit.timestamp,
+                frames = if (kind == CrashKind.ANR) exit.mainThreadFrames() else emptyList(),
+                inForeground = exit.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND,
+            )
+        }
+
+    /**
+     * The top of the main thread's stack in an ANR trace (Android's dump of every thread), as
+     * `class.method(File.kt:12)`. Its native frames and the locks it holds are left out.
+     */
+    fun mainThreadFrames(lines: Sequence<String>): List<String> {
+        val frames = mutableListOf<String>()
+        var inMain = false
+
+        for (line in lines.take(MAX_TRACE_LINES)) {
+            if (!inMain) {
+                inMain = line.startsWith("\"main\"")
+                continue
+            }
+
+            if (line.isBlank()) break
+
+            val trimmed = line.trim()
+
+            if (trimmed.startsWith("at ")) {
+                frames += trimmed.removePrefix("at ").take(MAX_FRAME_LENGTH)
+
+                if (frames.size == MAX_FRAMES) break
+            }
+        }
+
+        return frames
+    }
+}
+
+/** Where [CrashReports] keeps its book: one value, written at once, as the app is about to end. */
+interface CrashStore {
+    fun read(): String?
+
+    fun write(value: String)
+}
+
+/** [CrashStore] in this app's own preferences. Kept through a sign-out: a report says nothing about anyone. */
+class SharedPreferencesCrashStore(context: Context) : CrashStore {
+    private val preferences = context.applicationContext.getSharedPreferences("crash_reports", Context.MODE_PRIVATE)
+
+    override fun read(): String? = preferences.getString(BOOK, null)
+
+    // commit, not apply: a crash ends the app right after this.
+    override fun write(value: String) {
+        preferences.edit(commit = true) { putString(BOOK, value) }
+    }
+
+    private companion object {
+        const val BOOK = "book"
+    }
+}
+
+/**
+ * The crashes and freezes found on this phone that the API does not have yet. At most
+ * [MAX_PENDING], the newest; the others are counted and the count goes with the next report. A
+ * report waits through failures to send it, and goes when one is sent or the API refuses it (it
+ * would refuse it again).
+ */
+class CrashReports(private val store: CrashStore) {
+    @Serializable
+    private data class Book(
+        val pending: List<CrashReport> = emptyList(),
+        val dropped: Int = 0,
+        /** Until when Android's exits have been looked at; null before the first look. */
+        val exitsCheckedUntil: Long? = null,
+    )
+
+    private val lock = Any()
+
+    /** Something was found when it happened: kept at once, before the app ends. */
+    fun record(report: CrashReport) {
+        change { it.withAll(listOf(report)) }
+    }
+
+    /**
+     * The exits Android remembers ([ActivityManager.getHistoricalProcessExitReasons]), up to [now].
+     * Once per start of the app: their traces are read outside the lock, which a crash may need meanwhile.
+     */
+    fun recordExits(exits: List<ProcessExit>, now: Long) {
+        val checkedUntil = synchronized(lock) { read().exitsCheckedUntil }
+        val found = CrashFormat.ofExits(exits, checkedUntil)
+
+        change { book -> book.withAll(found).copy(exitsCheckedUntil = now) }
+    }
+
+    fun hasPending(): Boolean = synchronized(lock) { read().pending.isNotEmpty() }
+
+    /**
+     * Sends what waits, oldest first, with [send] (the count of dropped reports goes with the first
+     * one sent). Stops at the first failure to reach the API, so the rest wait for the next start.
+     */
+    suspend fun sendPending(send: suspend (report: CrashReport, droppedCount: Int) -> Unit) {
+        val (pending, dropped) = synchronized(lock) { read().let { it.pending to it.dropped } }
+        var droppedLeft = dropped
+
+        for (report in pending.sortedBy { it.happenedAt }) {
+            try {
+                send(report, droppedLeft)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: ApiException) {
+                if (!error.isRefusedInput) return
+            } catch (_: IOException) {
+                return
+            }
+
+            val sentDropped = droppedLeft
+            droppedLeft = 0
+            change { it.copy(pending = it.pending - report, dropped = (it.dropped - sentDropped).coerceAtLeast(0)) }
+        }
+    }
+
+    private fun Book.withAll(reports: List<CrashReport>): Book {
+        val all = (pending + reports).sortedByDescending { it.happenedAt }
+
+        return copy(pending = all.take(MAX_PENDING), dropped = dropped + (all.size - MAX_PENDING).coerceAtLeast(0))
+    }
+
+    private fun change(change: (Book) -> Book) {
+        synchronized(lock) { store.write(hcmJson.encodeToString(Book.serializer(), change(read()))) }
+    }
+
+    // A book this version cannot read is started again.
+    private fun read(): Book = store.read()?.let { runCatching { hcmJson.decodeFromString(Book.serializer(), it) }.getOrNull() } ?: Book()
+
+    companion object {
+        const val MAX_PENDING = 5
+    }
+}
+
+/** Where Android tells the app about its crashes and freezes. */
+object AndroidCrashes {
+    @Volatile
+    private var recording = false
+
+    /**
+     * Keeps every exception that nothing caught in [reports] before the app ends as it would have.
+     * First thing as the app starts, so that a crash while it starts is caught too.
+     */
+    fun catchUncaught(reports: CrashReports, versionCode: Int) {
+        val ending = Thread.getDefaultUncaughtExceptionHandler()
+
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            // Nothing here may stop the app from ending as it would have; a crash inside this is not kept.
+            if (!recording) {
+                recording = true
+
+                try {
+                    val onMainThread = thread === Looper.getMainLooper().thread
+                    reports.record(CrashFormat.ofException(error, System.currentTimeMillis(), versionCode, onMainThread, isInForeground()))
+                } catch (_: Throwable) {
+                }
+            }
+
+            ending?.uncaughtException(thread, error)
+        }
+    }
+
+    /** Takes the freezes and native crashes Android has noted since the last look (Android 11 and later). */
+    fun lookAtExits(context: Context, reports: CrashReports) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            reports.recordExits(exits(context), System.currentTimeMillis())
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun exits(context: Context): List<ProcessExit> {
+        val activities = context.getSystemService(ActivityManager::class.java) ?: return emptyList()
+
+        return activities.getHistoricalProcessExitReasons(context.packageName, 0, 0).map { exit ->
+            ProcessExit(exit.reason, exit.timestamp, exit.importance) {
+                try {
+                    exit.traceInputStream?.bufferedReader()?.use { CrashFormat.mainThreadFrames(it.lineSequence()) }.orEmpty()
+                } catch (_: IOException) {
+                    emptyList()
+                }
+            }
+        }
+    }
+
+    private fun isInForeground(): Boolean {
+        val state = ActivityManager.RunningAppProcessInfo()
+        ActivityManager.getMyMemoryState(state)
+
+        return state.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    }
+}
