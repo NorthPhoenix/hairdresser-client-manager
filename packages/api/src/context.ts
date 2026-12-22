@@ -57,8 +57,9 @@ export type CreateTRPCContextOptions = {
 /**
  * What `app.wake` found of this instance's warm-up: `waited` (under way, and it waited for it to
  * end), `warm` (it had ended before: an instance that was running already), `timed_out` (still
- * under way after `app.wake` had waited as long as it does), `failed` (it ended with a failed
- * query, before or while `app.wake` waited: the instance's requests open their own connections).
+ * under way 10 s after it started: answered then, or at once by a later wake on that instance),
+ * `failed` (it ended with a failed query, before or while `app.wake` waited, also said by every
+ * later wake on that instance: its requests open their own connections).
  */
 export type DatabaseWarmUp = "waited" | "warm" | "timed_out" | "failed";
 

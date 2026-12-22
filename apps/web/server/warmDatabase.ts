@@ -49,7 +49,12 @@ function warmUp(): Promise<boolean> {
   });
 }
 
-/** How long `app.wake` waits for the warm-up: nobody waits for its answer, but its instance has to be kept running until the database answers, also when it wakes slowly. */
+/**
+ * How long after the warm-up started `app.wake` still waits for it: nobody waits for its answer,
+ * but its instance has to be kept running until the database answers, also when it wakes slowly.
+ * Counted from the warm-up's start, so that on an instance whose warm-up never ends only the wakes
+ * of its first 10 s wait.
+ */
 const wakeWaitsAtMostMs = 10_000;
 
 let settled = false;
@@ -67,6 +72,8 @@ function waitingAtMost<T>(work: Promise<T>, ms: number): Promise<void> {
     })
   ]).finally(() => clearTimeout(timer));
 }
+
+const warmUpStartedAt = performance.now();
 
 // Ends when the warm-up has ended, whether or not it reached the database, and never fails. Ended at
 // once while `next build` loads the modules to collect page data: that serves no requests, so
@@ -102,7 +109,8 @@ export function untilDatabaseWarmedUp(): Promise<void> | undefined {
 /**
  * For `app.wake`, the request the Android app sends without a sign-in token when it starts asking
  * after a quiet spell (packages/api/src/routers/app.ts): while this instance's warm-up is under way,
- * waits for it to end (at most [wakeWaitsAtMostMs]), in a span of its own (`db.warm_up_wait`). On
+ * waits for it to end (until [wakeWaitsAtMostMs] after it started), in a span of its own
+ * (`db.warm_up_wait`). On
  * Vercel an instance stops running once it has answered its requests, so without this wait the
  * connections, and the database's waking up, would stop half-way. Says how the warm-up went
  * (`DatabaseWarmUp`). Once it has ended (an instance that was running already) it answers at
@@ -115,7 +123,13 @@ export async function whileDatabaseWarmsUp(): Promise<DatabaseWarmUp> {
     return ended === "ok" ? "warm" : "failed";
   }
 
-  await traced("db.warm_up_wait", () => waitingAtMost(warmUpRun, wakeWaitsAtMostMs));
+  const leftMs = wakeWaitsAtMostMs - (performance.now() - warmUpStartedAt);
+
+  if (leftMs <= 0) {
+    return "timed_out";
+  }
+
+  await traced("db.warm_up_wait", () => waitingAtMost(warmUpRun, leftMs));
 
   // Read again: the wait has changed it.
   const now = ended as "ok" | "failed" | undefined;
