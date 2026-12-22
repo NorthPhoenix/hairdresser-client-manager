@@ -73,7 +73,7 @@ The Android app sends what went wrong on the phone (an exception nothing caught,
 
 ## The app's wake-up request
 
-From apps after 1.43.0, the first request after 5 minutes without one, or after the app starts, goes with `app.wake`, sent without a sign-in so that the server starts while the phone fetches its token (docs/adr/0020). It waits for a new instance's database warm-up on purpose, so it is slow, unsigned and often the instance's `instance.cold_start`: leave it out (`trpc.procedure!=app.wake`) of latency, cold-start and no-token counts. Its `app.wake.warm_up` says what it found.
+From apps after 1.43.0, the first request after 5 minutes without one, after the app starts, or after a wake that got no answer, goes with `app.wake`, sent without a sign-in so that the server starts while the phone fetches its token (docs/adr/0020). It waits for a new instance's database warm-up on purpose, so it is slow, unsigned and often the instance's `instance.cold_start`: leave it out (`trpc.procedure!=app.wake`) of latency, cold-start and no-token counts. Its `app.wake.warm_up` says what it found.
 
 ## Before concluding that something did not happen
 

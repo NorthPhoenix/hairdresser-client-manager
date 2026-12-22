@@ -136,13 +136,17 @@ class ServerWakeRequestTest {
             ),
         )
 
-    /** The requests the server got, waiting a moment for a wake, which nobody waits for. */
+    /** The requests the server got, once the app's client has no call left, a wake included, which nobody waits for. */
     private fun received(count: Int): List<RecordedRequest> {
+        assertTrue(waitFor(::clientIdle))
         val requests = List(count) { server.takeRequest(5, TimeUnit.SECONDS)!! }
 
-        assertNull(server.takeRequest(300, TimeUnit.MILLISECONDS))
+        assertNull(server.takeRequest(100, TimeUnit.MILLISECONDS))
         return requests
     }
+
+    /** No call of the app's client is waiting or under way: a wake's failure, for one, has been handled. */
+    private fun clientIdle() = http.dispatcher.runningCallsCount() == 0 && http.dispatcher.queuedCallsCount() == 0
 
     private fun RecordedRequest.isWake() = url.encodedPath == "/api/trpc/app.wake"
 
@@ -238,9 +242,8 @@ class ServerWakeRequestTest {
 
         offline = true
         assertTrue(api.listClients().isEmpty())
-        // The wake fails on OkHttp's thread, not waited for: once it was tried, its failure follows at once.
-        assertTrue(waitFor { wakesTried.get() == 1 })
-        Thread.sleep(200)
+        // The wake fails on OkHttp's thread, not waited for: once the client has no call left, its failure has been handled.
+        assertTrue(waitFor { wakesTried.get() == 1 && clientIdle() })
 
         // A minute later, well within the quiet spell, with the network back.
         offline = false
@@ -252,7 +255,7 @@ class ServerWakeRequestTest {
         // Answered this time: the next request within five minutes does not wake it.
         clock += 60_000
         assertTrue(api.listClients().isEmpty())
-        Thread.sleep(300)
+        assertTrue(waitFor(::clientIdle))
         assertEquals(2, wakesTried.get())
     }
 

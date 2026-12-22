@@ -110,13 +110,12 @@ export function untilDatabaseWarmedUp(): Promise<void> | undefined {
  * For `app.wake`, the request the Android app sends without a sign-in token when it starts asking
  * after a quiet spell (packages/api/src/routers/app.ts): while this instance's warm-up is under way,
  * waits for it to end (until [wakeWaitsAtMostMs] after it started), in a span of its own
- * (`db.warm_up_wait`). On
- * Vercel an instance stops running once it has answered its requests, so without this wait the
- * connections, and the database's waking up, would stop half-way. Says how the warm-up went
- * (`DatabaseWarmUp`). Once it has ended (an instance that was running already) it answers at
- * once: nothing is asked of the database for a request that is not signed in. A signed-in request
- * that comes meanwhile still waits for the warm-up itself and takes its connections, as
- * [untilDatabaseWarmedUp] says.
+ * (`db.warm_up_wait`). On Vercel an instance stops running once it has answered its requests, so
+ * without this wait the connections, and the database's waking up, would stop half-way. Says how
+ * the warm-up went (`DatabaseWarmUp`). Once it has ended (usually an instance that was running
+ * already) it answers at once: nothing is asked of the database for a request that is not signed
+ * in. A signed-in request that comes meanwhile still waits for the warm-up itself and takes its
+ * connections, as [untilDatabaseWarmedUp] says.
  */
 export async function whileDatabaseWarmsUp(): Promise<DatabaseWarmUp> {
   if (ended) {
