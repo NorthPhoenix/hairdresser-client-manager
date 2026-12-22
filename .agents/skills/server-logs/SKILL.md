@@ -71,6 +71,10 @@ If Vercel answers `forbidden` or `permission_denied`, the token has expired or b
 
 The Android app sends what went wrong on the phone (an exception nothing caught, an "App isn't responding" freeze, a native crash) to `app.reportCrash` on its next start, once someone is signed in. Each is one event with `app.crash.*` fields (kind, when, version, exception classes, the top frames); nothing else records them, so look for them with the failures. The frames of a release build are obfuscated: docs/releasing.md ("Reading a crash report") turns them back with the release's R8 mapping. The first start of that version also sends what Android still remembers from before it (a crash then without its exception and frames).
 
+## The app's wake-up request
+
+From apps after 1.43.0, the first request after 5 minutes without one goes with `app.wake`, sent without a sign-in so that the server starts while the phone fetches its token (docs/adr/0020). It waits for a new instance's database warm-up on purpose, so it is slow, unsigned and often the instance's `instance.cold_start`: leave it out (`trpc.procedure!=app.wake`) of latency, cold-start and no-token counts. Its `app.wake.warm_up` says what it found.
+
 ## Before concluding that something did not happen
 
 - On Vercel, the first request for a **page** on a new server instance prints no event (only an `hcm.process` start line). Routes, tRPC and the proxy are complete. See "How it works" in `docs/observability.md`. The request records have that request: `hcm-logs requests --unlogged pathType!=static`.
