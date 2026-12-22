@@ -90,17 +90,17 @@ export class WideEventProcessor {
     try {
       const { states, skipped, instance } = registry();
       const parent = trace.getSpan(parentContext);
+      // What a route's module starts as it loads (server/warmDatabase.ts, server/publishedRelease.ts)
+      // is work of the instance, not of the request whose arrival made Next.js load the module: it
+      // opens an event of its own, as it did when modules loaded before any request, also when
+      // that request opens none. The framework's own spans there stay with the request.
+      const startedByModuleLoad = parent !== undefined && isModuleLoad(parent) && rootKind(span) === "task";
 
-      if (parent && skipped.has(parent)) {
+      if (parent && !startedByModuleLoad && skipped.has(parent)) {
         skipped.add(span);
         return;
       }
 
-      // What a route's module starts as it loads (server/warmDatabase.ts, server/publishedRelease.ts)
-      // is work of the instance, not of the request whose arrival made Next.js load the module: it
-      // opens an event of its own, as it did when modules loaded before any request. The
-      // framework's own spans there stay with the request.
-      const startedByModuleLoad = parent !== undefined && isModuleLoad(parent) && rootKind(span) === "task";
       const parentState = parent && !startedByModuleLoad ? states.get(parent) : undefined;
 
       if (parentState) {
