@@ -307,6 +307,31 @@ describe("the wide event", () => {
     expect(events()[0]).not.toHaveProperty("instance.request_seq");
   });
 
+  it("opens a task event for work a route's module starts as Next.js loads it inside the route's first request", async () => {
+    const { events, tracer } = setUpTelemetry();
+    const nextTracer = trace.getTracer("next.js");
+    let warmUp: Promise<void> | undefined;
+
+    // Next.js 16.5 loads a route's module at the route's first request, inside that request's span.
+    tracer.startActiveSpan("GET /api/trpc/[trpc]", { kind: SpanKind.SERVER, attributes: { "http.method": "GET", "next.span_type": "BaseServer.handleRequest" } }, (root) => {
+      nextTracer.startActiveSpan("load app route module", { attributes: { "next.span_type": "AppRouteRouteModule.loadUserland", "next.route": "/api/trpc/[trpc]" } }, (load) => {
+        // What server/warmDatabase.ts does as its module loads, and a span of the framework's own there.
+        warmUp = traced("db.warm_up", () => prismaOperation(tracer, "$queryRaw", 7));
+        nextTracer.startSpan("resolve route module", { attributes: { "next.span_type": "AppRouteRouteModule.resolve" } }).end();
+        load.end();
+      });
+      prismaOperation(tracer, "Client.findMany", 3);
+      root.setAttribute("http.status_code", 200);
+      root.end();
+    });
+    await warmUp;
+
+    expect(events()).toHaveLength(2);
+    expect(events()[0]).toMatchObject({ event: "hcm.request", name: "GET /api/trpc/[trpc]", "db.query_count": 1, "db.query_ms": 3, "instance.cold_start": true });
+    expect(events()[1]).toMatchObject({ event: "hcm.task", name: "db.warm_up", "db.query_count": 1, "db.query_ms": 7 });
+    expect(events()[1]).not.toHaveProperty("instance.request_seq");
+  });
+
   it("counts the proxy's own root span on Vercel as a request, with the status the proxy answered", async () => {
     const { events } = setUpTelemetry();
     // On Vercel, proxy.ts runs in a function of its own, under a root span of kind INTERNAL.

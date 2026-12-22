@@ -25,6 +25,11 @@ type StartedSpan = Span & { name?: string; kind?: SpanKind; attributes?: Record<
 const nextTracer = "next.js";
 /** `next.span_type` of the span in which Next.js runs proxy.ts. */
 export const proxySpanType = "Middleware.execute";
+/**
+ * `next.span_type` of the span in which Next.js (16.5 and later) loads a route's module: at the
+ * route's first request on an instance, inside that request's span.
+ */
+export const moduleLoadSpanType = "AppRouteRouteModule.loadUserland";
 
 /**
  * What a span with no parent in this process stands for:
@@ -48,6 +53,10 @@ export function rootKind(span: StartedSpan): EventState["kind"] | null {
   }
 
   return "task";
+}
+
+function isModuleLoad(span: Span): boolean {
+  return (span as StartedSpan).attributes?.["next.span_type"] === moduleLoadSpanType;
 }
 
 /**
@@ -87,7 +96,12 @@ export class WideEventProcessor {
         return;
       }
 
-      const parentState = parent ? states.get(parent) : undefined;
+      // What a route's module starts as it loads (server/warmDatabase.ts, server/publishedRelease.ts)
+      // is work of the instance, not of the request whose arrival made Next.js load the module: it
+      // opens an event of its own, as it did when modules loaded before any request. The
+      // framework's own spans there stay with the request.
+      const startedByModuleLoad = parent !== undefined && isModuleLoad(parent) && rootKind(span) === "task";
+      const parentState = parent && !startedByModuleLoad ? states.get(parent) : undefined;
 
       if (parentState) {
         // Work that goes on after its request ended (a promise left running) adds nothing to
