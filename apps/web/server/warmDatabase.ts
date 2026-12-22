@@ -45,17 +45,35 @@ function warmUp(): Promise<void> {
   });
 }
 
+/** How long `app.wake` waits for the warm-up: nobody waits for its answer, but its instance has to be kept running until the database answers, also when it wakes slowly. */
+const wakeWaitsAtMostMs = 10_000;
+
 let settled = false;
 let awaited = false;
+let ended = false;
 
-// Settles when the warm-up has ended, whether or not it reached the database, or after
-// [waitAtMostMs], and never fails. Settled at once while `next build` loads the modules to collect
-// page data: that serves no requests, so nothing is started.
-const warmedUp: Promise<void> = (
-  process.env.NEXT_RUNTIME === "nodejs" && process.env.NEXT_PHASE !== "phase-production-build"
-    ? Promise.race([warmUp().catch(() => undefined), new Promise<void>((resolve) => setTimeout(resolve, waitAtMostMs))])
-    : Promise.resolve()
+function waitingAtMost<T>(work: Promise<T>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  return Promise.race([
+    work.then(() => undefined),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, ms);
+    })
+  ]).finally(() => clearTimeout(timer));
+}
+
+// Ends when the warm-up has ended, whether or not it reached the database, and never fails. Ended at
+// once while `next build` loads the modules to collect page data: that serves no requests, so
+// nothing is started.
+const warmUpRun: Promise<void> = (
+  process.env.NEXT_RUNTIME === "nodejs" && process.env.NEXT_PHASE !== "phase-production-build" ? warmUp().catch(() => undefined) : Promise.resolve()
 ).then(() => {
+  ended = true;
+});
+
+// Settles when the warm-up has ended, or after [waitAtMostMs].
+const warmedUp: Promise<void> = waitingAtMost(warmUpRun, waitAtMostMs).then(() => {
   settled = true;
 });
 
@@ -74,4 +92,24 @@ export function untilDatabaseWarmedUp(): Promise<void> | undefined {
   awaited = true;
 
   return traced("db.warm_up_wait", () => warmedUp);
+}
+
+/**
+ * For `app.wake`, the request the Android app sends without a sign-in token when it starts asking
+ * after a quiet spell (packages/api/src/routers/app.ts): while this instance's warm-up is under way,
+ * waits for it to end (at most [wakeWaitsAtMostMs]), in a span of its own (`db.warm_up_wait`), and
+ * says `waited`. On Vercel an instance stops running once it has answered its requests, so without
+ * this wait the connections, and the database's waking up, would stop half-way. Once the warm-up
+ * has ended (an instance that was running already) it says `warm` at once: nothing is asked of the
+ * database for a request that is not signed in. A signed-in request that comes meanwhile still
+ * waits for the warm-up itself and takes its connections, as [untilDatabaseWarmedUp] says.
+ */
+export async function whileDatabaseWarmsUp(): Promise<"waited" | "warm"> {
+  if (ended) {
+    return "warm";
+  }
+
+  await traced("db.warm_up_wait", () => waitingAtMost(warmUpRun, wakeWaitsAtMostMs));
+
+  return "waited";
 }

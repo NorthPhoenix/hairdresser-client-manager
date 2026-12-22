@@ -227,7 +227,7 @@ class ApiClientTest {
     fun `a signed-in request that gets no kept token goes out with a new one`() = runTest {
         // As when the app opens after a long pause: the provider fails to give the token it keeps.
         val tokens = Tokens(kept = null) { "token-2" }
-        val api = HcmApi(TrpcClient(server.url("/api/trpc").toString(), http, emptyMap(), SignInTokens(account = { "user-a" }, provider = tokens::token)))
+        val api = HcmApi(TrpcClient(server.url("/api/trpc").toString(), http, emptyMap(), SignInTokens(account = { "user-a" }, provider = tokens::token), wake = null))
 
         enqueue("""{"result":{"data":[]}}""")
 
@@ -241,7 +241,7 @@ class ApiClientTest {
     fun `a request tells the server how it came by its token, and one with the kept token tells nothing`() = runTest {
         val noted = Regex("""kept=none;kept_ms=\d+;fresh=ok;fresh_ms=\d+""")
         val tokens = Tokens(kept = null) { "token-2" }
-        val signedIn = HcmApi(TrpcClient(server.url("/api/trpc").toString(), http, emptyMap(), SignInTokens(account = { "user-a" }, provider = tokens::token)))
+        val signedIn = HcmApi(TrpcClient(server.url("/api/trpc").toString(), http, emptyMap(), SignInTokens(account = { "user-a" }, provider = tokens::token), wake = null))
 
         enqueue("""{"result":{"data":[]}}""")
         signedIn.listClients()

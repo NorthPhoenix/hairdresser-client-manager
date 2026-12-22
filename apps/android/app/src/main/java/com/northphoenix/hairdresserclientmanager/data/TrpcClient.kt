@@ -7,12 +7,17 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.serializer
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -26,17 +31,20 @@ class TrpcClient(
     /** Sent with every request: the app's version (`X-App-Version-Code`, `X-App-Version-Name`), which the server keeps per Stylist. */
     private val appHeaders: Map<String, String> = emptyMap(),
     private val signIn: SignInTokens,
+    /** Which request is the first after a quiet spell, which wakes the server beside it (see [wakeServer]). Null: none does. */
+    private val wake: ServerWake? = ServerWake(),
 ) {
     /**
      * [tokenProvider] gives the sign-in token for a request, or null without one; `fresh` asks the
-     * sign-in provider for a new one. Its [SignInTokens] know of nobody signed in (tests use it).
+     * sign-in provider for a new one. Its [SignInTokens] know of nobody signed in, and it never
+     * wakes the server (tests use it).
      */
     constructor(
         baseUrl: String,
         http: OkHttpClient,
         appHeaders: Map<String, String> = emptyMap(),
         tokenProvider: suspend (fresh: Boolean) -> String?,
-    ) : this(baseUrl, http, appHeaders, SignInTokens(provider = tokenProvider))
+    ) : this(baseUrl, http, appHeaders, SignInTokens(provider = tokenProvider), wake = null)
 
     // A network interceptor runs once a connection exists, just before the request is written to it.
     // A failure after that point no longer proves that the server did not get the request.
@@ -67,6 +75,8 @@ class TrpcClient(
         // Taken as the call starts, so that a call sent again (see [SignInTokens]) is the same call.
         val sent = if (isMutation) input else withQueryDefaults(input)
 
+        wake?.quietBefore()?.let(::wakeServer)
+
         return withContext(Dispatchers.IO) {
             signIn.sendingWithNote { token, note -> send(path, sent, isMutation, output, token, note) }
         }
@@ -80,6 +90,31 @@ class TrpcClient(
             input !is JsonObject -> input
             defaults.keys.any(input::containsKey) -> input
             else -> JsonObject(defaults + input)
+        }
+    }
+
+    /**
+     * Sends `app.wake` without a sign-in token and without waiting for it, as the first request
+     * after a quiet spell starts and before that one has its token (see [ServerWake]). The server
+     * starts an instance and wakes the database for it, and its answer is not read. The app's
+     * version goes with it, as with every request. Its failure is nobody's concern: the request it
+     * was sent beside goes on as it would without it.
+     */
+    private fun wakeServer(quiet: ServerWake.Quiet) {
+        try {
+            val input = buildJsonObject { quiet.minutes?.let { put("quietMinutes", it) } }
+            val url = "$baseUrl/$WAKE_PATH".toHttpUrl().newBuilder().addQueryParameter("input", input.toString()).build()
+            val request = Request.Builder().url(url).apply { appHeaders.forEach { (name, value) -> header(name, value) } }.build()
+
+            http.newCall(request).enqueue(
+                object : Callback {
+                    override fun onFailure(call: Call, e: IOException) = Unit
+
+                    override fun onResponse(call: Call, response: Response) = response.close()
+                },
+            )
+        } catch (_: Exception) {
+            // An address OkHttp cannot take fails the request beside it all the same, and says so.
         }
     }
 
@@ -154,6 +189,9 @@ class TrpcClient(
 
     companion object {
         private val jsonMediaType = "application/json".toMediaType()
+
+        /** The procedure that wakes the server (see [wakeServer]). */
+        const val WAKE_PATH = "app.wake"
 
         /** The headers that name the app's version, which the server records per Stylist. */
         fun versionHeaders(versionCode: Int, versionName: String): Map<String, String> =

@@ -1,7 +1,7 @@
 // First: sets up telemetry before the first request (server/telemetry.ts says why).
 import "../../../../server/telemetry";
 // Second: starts the database as soon as its client has loaded (server/warmDatabase.ts says why).
-import { untilDatabaseWarmedUp } from "../../../../server/warmDatabase";
+import { untilDatabaseWarmedUp, whileDatabaseWarmsUp } from "../../../../server/warmDatabase";
 // Third: starts reading the published release, latest.json beside APP_DOWNLOAD_URL (docs/adr/0018),
 // as soon as the API has loaded (server/publishedRelease.ts says why).
 import { publishedRelease, releaseReadAheadUnderWay } from "../../../../server/publishedRelease";
@@ -83,7 +83,9 @@ function handler(request: Request) {
         appVersion: appVersionFromHeaders(request.headers),
         // The same address /download sends the browser to (next.config.mjs).
         appDownloadUrl: process.env.APP_DOWNLOAD_URL,
-        publishedRelease
+        publishedRelease,
+        // `app.wake`, sent without a sign-in token, keeps this instance running until its warm-up has ended.
+        whileDatabaseWarmsUp
       }),
     // The reply to an unexpected failure says nothing about it, so the request's event has to.
     onError: recordProcedureError

@@ -46,7 +46,16 @@ export type CreateTRPCContextOptions = {
    * what `app.releases` offers. Left out: every release in releases.json counts as published.
    */
   publishedRelease?: PublishedReleaseReader | null;
+  /**
+   * For `app.wake`: waits while this server instance is opening its first database connections
+   * (apps/web's `whileDatabaseWarmsUp`) and says `waited`, or says `warm` at once when it has done
+   * so already. Left out (the dev backend, tests): there is nothing to wait for.
+   */
+  whileDatabaseWarmsUp?: (() => Promise<DatabaseWarmUp>) | null;
 };
+
+/** What `app.wake` found of this instance's database warm-up: under way and waited for, or ended before. */
+export type DatabaseWarmUp = "waited" | "warm";
 
 /**
  * What a request tells about the app that sent it. Optional in the context too: a context made
@@ -59,6 +68,11 @@ type AppRequestContext = {
   publishedRelease?: PublishedReleaseReader | null;
 };
 
+/** What the server instance offers a request beside the database. Optional in the context too: a context made without it (a test) has nothing to wait for. */
+type InstanceContext = {
+  whileDatabaseWarmsUp?: (() => Promise<DatabaseWarmUp>) | null;
+};
+
 export async function createTRPCContext({
   auth,
   photoOrigins = [],
@@ -67,7 +81,8 @@ export async function createTRPCContext({
   readSharePhoto = async () => null,
   appVersion = null,
   appDownloadUrl = null,
-  publishedRelease = null
+  publishedRelease = null,
+  whileDatabaseWarmsUp = null
 }: CreateTRPCContextOptions) {
   const clerkAuth = await auth();
   const app: AppRequestContext = {
@@ -75,6 +90,7 @@ export async function createTRPCContext({
     appDownloadUrl: appDownloadUrl?.trim() || null,
     publishedRelease
   };
+  const instance: InstanceContext = { whileDatabaseWarmsUp };
 
   return {
     db,
@@ -83,7 +99,8 @@ export async function createTRPCContext({
     deleteStoredFiles,
     accountName,
     readSharePhoto,
-    ...app
+    ...app,
+    ...instance
   };
 }
 

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { appReleases, releasesSince } from "../appReleases";
 import { annotate } from "@hcm/telemetry";
-import { createTRPCRouter, protectedProcedure, stylistProcedure } from "../trpc";
+import { createTRPCRouter, protectedProcedure, publicProcedure, stylistProcedure } from "../trpc";
 
 const releasesInput = z
   .object({
@@ -49,6 +49,15 @@ const reportCrashInput = z.object({
   droppedCount: z.number().int().min(0).max(1_000_000).optional().catch(undefined)
 });
 
+// What the app says with `app.wake`. Anything it cannot read is left out rather than refused: nobody reads the answer.
+const wakeInput = z
+  .object({
+    // How long the app had asked the server nothing before this, in whole minutes. Left out: it had asked nothing since it started.
+    quietMinutes: z.number().int().min(0).max(1_000_000).optional().catch(undefined)
+  })
+  .optional()
+  .catch(undefined);
+
 export const appReleaseRouter = createTRPCRouter({
   /**
    * The Android app's releases and what each one changed (releases.json), and where the app is
@@ -76,6 +85,28 @@ export const appReleaseRouter = createTRPCRouter({
     }));
 
     return { ...result, downloadUrl };
+  }),
+
+  /**
+   * Sent by the Android app without a sign-in token, beside the first request it makes after a
+   * quiet spell (data/TrpcClient.kt), before that request has its token: after a pause the phone
+   * fetches a new one first, which takes ~0.4-1 s. A new server instance starts its database
+   * connections as it loads, waking the database when it is asleep (apps/web
+   * server/warmDatabase.ts); this request waits until they are open, so that the instance is not
+   * stopped half-way (Vercel stops one once its requests are answered). So the instance and the
+   * database start while the app still waits for its token, rather than after it. Nothing is read
+   * or written, and on an instance that was running already it answers at once (`app.wake.warm_up`
+   * `warm`): a request that is not signed in asks nothing of the database.
+   */
+  wake: publicProcedure.input(wakeInput).query(async ({ ctx, input }) => {
+    const warmUp = ctx.whileDatabaseWarmsUp ? await ctx.whileDatabaseWarmsUp() : "not_configured";
+
+    annotate({
+      "app.wake.warm_up": warmUp,
+      "app.wake.quiet_minutes": input?.quietMinutes
+    });
+
+    return { awake: true };
   }),
 
   /**
