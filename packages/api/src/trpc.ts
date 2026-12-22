@@ -1,6 +1,7 @@
 import { annotate, recordError, traced } from "@hcm/telemetry";
 import { initTRPC, TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { en } from "zod/locales";
 import { recordAppVersion } from "./appReleases";
 import type { TRPCContext } from "./context";
 import { timezoneText } from "./input";
@@ -10,7 +11,8 @@ import { deleteUnusedFiles } from "./photoStorage";
 // Zod sets them as its module loads, which a bundler that trusts zod's `"sideEffects": false`
 // leaves out (Next.js 16.5's Turbopack does): the refusals would all say "Invalid input". The
 // messages this API sets itself, which the app reads ("Text is too long."), never depended on it.
-z.config(z.locales.en());
+// English alone: `z.locales` would bring zod's other languages into the server's code too.
+z.config(en());
 
 const t = initTRPC.context<TRPCContext>().create({
   // No reply carries a stack trace, also not in development: failures are logged by the server

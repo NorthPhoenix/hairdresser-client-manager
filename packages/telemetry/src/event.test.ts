@@ -307,29 +307,44 @@ describe("the wide event", () => {
     expect(events()[0]).not.toHaveProperty("instance.request_seq");
   });
 
-  it("opens a task event for work a route's module starts as Next.js loads it inside the route's first request", async () => {
-    const { events, tracer } = setUpTelemetry();
+  it("starts a trace of its own for work a route's module starts as Next.js loads it inside the route's first request, which ends before that work does", async () => {
+    // As in production, where @vercel/otel ends the spans of a trace still open when its root span ends.
+    const { events, tracer } = setUpTelemetry({ endsOpenSpansWithRoot: true });
     const nextTracer = trace.getTracer("next.js");
     let warmUp: Promise<void> | undefined;
+    let answer: () => void = () => undefined;
+    let requestTraceId = "";
 
     // Next.js 16.5 loads a route's module at the route's first request, inside that request's span.
     tracer.startActiveSpan("GET /api/trpc/[trpc]", { kind: SpanKind.SERVER, attributes: { "http.method": "GET", "next.span_type": "BaseServer.handleRequest" } }, (root) => {
+      requestTraceId = root.spanContext().traceId;
       nextTracer.startActiveSpan("load app route module", { attributes: { "next.span_type": "AppRouteRouteModule.loadUserland", "next.route": "/api/trpc/[trpc]" } }, (load) => {
-        // What server/warmDatabase.ts does as its module loads, and a span of the framework's own there.
-        warmUp = traced("db.warm_up", () => prismaOperation(tracer, "$queryRaw", 7));
+        // What server/warmDatabase.ts and server/publishedRelease.ts do as their modules load: here
+        // the database answers after the request has ended.
+        warmUp = traced("db.warm_up", async () => {
+          await new Promise<void>((resolve) => {
+            answer = resolve;
+          });
+          await prismaOperation(tracer, "$queryRaw", 7);
+          annotate({ "release.manifest_result": "read" });
+        });
         nextTracer.startSpan("resolve route module", { attributes: { "next.span_type": "AppRouteRouteModule.resolve" } }).end();
         load.end();
       });
-      prismaOperation(tracer, "Client.findMany", 3);
+      void prismaOperation(tracer, "Client.findMany", 3);
       root.setAttribute("http.status_code", 200);
       root.end();
     });
+    answer();
     await warmUp;
 
     expect(events()).toHaveLength(2);
-    // The request keeps the framework's spans (the module's load and the resolve) and its own query's two, not the warm-up's three.
-    expect(events()[0]).toMatchObject({ event: "hcm.request", name: "GET /api/trpc/[trpc]", "db.query_count": 1, "db.query_ms": 3, "instance.cold_start": true, span_count: 4 });
-    expect(events()[1]).toMatchObject({ event: "hcm.task", name: "db.warm_up", "db.query_count": 1, "db.query_ms": 7 });
+    // The request keeps the framework's spans (the module's load and the resolve) and its own query's two.
+    expect(events()[0]).toMatchObject({ event: "hcm.request", name: "GET /api/trpc/[trpc]", trace_id: requestTraceId, "db.query_count": 1, "db.query_ms": 3, "instance.cold_start": true, span_count: 4 });
+    // The work runs to its end, with what it did and what it found.
+    expect(events()[1]).toMatchObject({ event: "hcm.task", name: "db.warm_up", "db.query_count": 1, "db.query_ms": 7, "release.manifest_result": "read" });
+    expect(events()[1].trace_id).not.toBe(requestTraceId);
+    expect(events()[1]).not.toHaveProperty("parent_span_id");
     expect(events()[1]).not.toHaveProperty("instance.request_seq");
   });
 
