@@ -104,6 +104,27 @@ function handleFor(span: Span): SpanHandle {
   };
 }
 
+/**
+ * `next.span_type` of the span in which Next.js (16.5 and later) loads a route's module: at the
+ * route's first request on an instance, inside that request's span.
+ */
+export const moduleLoadSpanType = "AppRouteRouteModule.loadUserland";
+
+/**
+ * The context a span of `traced` starts in: the active one, except while Next.js loads a route's
+ * module. What a module starts as it loads (server/warmDatabase.ts, server/publishedRelease.ts) is
+ * work of the instance and starts a trace of its own, as it did when modules loaded before any
+ * request. In the trace of the request whose arrival made Next.js load the module, it would end
+ * when that request ends, unfinished (@vercel/otel ends the spans still open in a trace when its
+ * root span ends): its event would come out too early, without its queries or its result.
+ */
+function contextToStartIn(): Context {
+  const active = context.active();
+  const parent = trace.getSpan(active) as { attributes?: Record<string, unknown> } | undefined;
+
+  return parent?.attributes?.["next.span_type"] === moduleLoadSpanType ? trace.deleteSpan(active) : active;
+}
+
 function endSpan(span: Span, error?: unknown) {
   try {
     if (error !== undefined) {
@@ -135,8 +156,10 @@ export function traced<T>(name: string, fn: (span: SpanHandle) => T, fields?: Fi
   try {
     const { fields: clean } = guardFields(fields ?? {});
 
-    span = trace.getTracer(tracerName).startSpan(cleanString(name, 100), { attributes: clean });
-    spanContext = trace.setSpan(context.active(), span);
+    const parentContext = contextToStartIn();
+
+    span = trace.getTracer(tracerName).startSpan(cleanString(name, 100), { attributes: clean }, parentContext);
+    spanContext = trace.setSpan(parentContext, span);
   } catch {
     noteInternalError();
     return fn(noopHandle);
