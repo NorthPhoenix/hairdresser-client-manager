@@ -10,6 +10,7 @@
 // what is left of it and then takes the connections it opened, rather than opening its own beside
 // them; requests that come along meanwhile go ahead as they would without it. The time it takes
 // is the `db.warm_up` task in the server log (docs/observability.md).
+import type { DatabaseWarmUp } from "@hcm/api";
 import { db } from "@hcm/db";
 import { recordError, traced } from "@hcm/telemetry";
 
@@ -30,7 +31,8 @@ const waitAtMostMs = 2_000;
  */
 const connections = 4;
 
-function warmUp(): Promise<void> {
+/** Starts the database and opens [connections] connections; says whether every query of it was answered. */
+function warmUp(): Promise<boolean> {
   return traced("db.warm_up", async () => {
     // At the same moment, so that each query takes a connection of its own: the pool opens one for
     // every query that finds none free. One after another, they would all use the first.
@@ -42,6 +44,8 @@ function warmUp(): Promise<void> {
       // others failed the same way, or opened their connections all the same.
       recordError(failed.reason, { handled: true, reason: "database_warm_up_failed" });
     }
+
+    return !failed;
   });
 }
 
@@ -50,7 +54,8 @@ const wakeWaitsAtMostMs = 10_000;
 
 let settled = false;
 let awaited = false;
-let ended = false;
+// How the warm-up ended: `ok`, `failed` (a query of it failed, or never got that far), or undefined while it is under way.
+let ended: "ok" | "failed" | undefined;
 
 function waitingAtMost<T>(work: Promise<T>, ms: number): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -67,9 +72,9 @@ function waitingAtMost<T>(work: Promise<T>, ms: number): Promise<void> {
 // once while `next build` loads the modules to collect page data: that serves no requests, so
 // nothing is started.
 const warmUpRun: Promise<void> = (
-  process.env.NEXT_RUNTIME === "nodejs" && process.env.NEXT_PHASE !== "phase-production-build" ? warmUp().catch(() => undefined) : Promise.resolve()
-).then(() => {
-  ended = true;
+  process.env.NEXT_RUNTIME === "nodejs" && process.env.NEXT_PHASE !== "phase-production-build" ? warmUp().catch(() => false) : Promise.resolve(true)
+).then((ok) => {
+  ended = ok ? "ok" : "failed";
 });
 
 // Settles when the warm-up has ended, or after [waitAtMostMs].
@@ -97,19 +102,23 @@ export function untilDatabaseWarmedUp(): Promise<void> | undefined {
 /**
  * For `app.wake`, the request the Android app sends without a sign-in token when it starts asking
  * after a quiet spell (packages/api/src/routers/app.ts): while this instance's warm-up is under way,
- * waits for it to end (at most [wakeWaitsAtMostMs]), in a span of its own (`db.warm_up_wait`), and
- * says `waited`. On Vercel an instance stops running once it has answered its requests, so without
- * this wait the connections, and the database's waking up, would stop half-way. Once the warm-up
- * has ended (an instance that was running already) it says `warm` at once: nothing is asked of the
- * database for a request that is not signed in. A signed-in request that comes meanwhile still
- * waits for the warm-up itself and takes its connections, as [untilDatabaseWarmedUp] says.
+ * waits for it to end (at most [wakeWaitsAtMostMs]), in a span of its own (`db.warm_up_wait`). On
+ * Vercel an instance stops running once it has answered its requests, so without this wait the
+ * connections, and the database's waking up, would stop half-way. Says how the warm-up went
+ * (`DatabaseWarmUp`). Once it has ended (an instance that was running already) it answers at
+ * once: nothing is asked of the database for a request that is not signed in. A signed-in request
+ * that comes meanwhile still waits for the warm-up itself and takes its connections, as
+ * [untilDatabaseWarmedUp] says.
  */
-export async function whileDatabaseWarmsUp(): Promise<"waited" | "warm"> {
+export async function whileDatabaseWarmsUp(): Promise<DatabaseWarmUp> {
   if (ended) {
-    return "warm";
+    return ended === "ok" ? "warm" : "failed";
   }
 
   await traced("db.warm_up_wait", () => waitingAtMost(warmUpRun, wakeWaitsAtMostMs));
 
-  return "waited";
+  // Read again: the wait has changed it.
+  const now = ended as "ok" | "failed" | undefined;
+
+  return now === undefined ? "timed_out" : now === "ok" ? "waited" : "failed";
 }

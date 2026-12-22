@@ -115,12 +115,22 @@ class ServerWakeRequestTest {
 
     private fun RecordedRequest.isWake() = url.encodedPath == "/api/trpc/app.wake"
 
+    /** Whether the server has got [count] wakes or more within a few seconds: nobody waits for a wake. */
+    private fun wakesReach(count: Int): Boolean {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (synchronized(wakes) { wakes.size } < count && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20)
+        }
+        return synchronized(wakes) { wakes.size } >= count
+    }
+
     @Test
     fun `the first request after a start wakes the server without a token, while its own token is still on its way`() = runTest {
         val tokenCame = CompletableDeferred<Unit>()
-        val api = apiWith { fresh ->
+        // The same token whichever ask comes first: a new one is asked for alongside a kept one that is slow (SignInTokens).
+        val api = apiWith {
             tokenCame.await()
-            if (fresh) "token-2" else "token-1"
+            "token-1"
         }
 
         val list = async(Dispatchers.IO) { api.listClients() }
@@ -179,6 +189,17 @@ class ServerWakeRequestTest {
     }
 
     @Test
+    fun `a wake that is never answered does not hold up the request beside it`() = runTest {
+        wakeAnswer = { MockResponse.Builder().onResponseStart(SocketEffect.Stall).build() }
+        val api = apiWith()
+
+        assertTrue(api.listClients().isEmpty())
+        clock += 6 * 60_000
+        assertTrue(api.listClients().isEmpty())
+        assertTrue(wakesReach(2))
+    }
+
+    @Test
     fun `a wake that fails, or that the server does not know, changes nothing for the request beside it`() = runTest {
         val api = apiWith()
 
@@ -193,10 +214,6 @@ class ServerWakeRequestTest {
         assertTrue(api.listClients().isEmpty())
 
         // The wake was sent all the same (OkHttp may send it once more on another connection).
-        val deadline = System.currentTimeMillis() + 5_000
-        while (synchronized(wakes) { wakes.size } < 2 && System.currentTimeMillis() < deadline) {
-            Thread.sleep(20)
-        }
-        assertTrue(synchronized(wakes) { wakes.size } >= 2)
+        assertTrue(wakesReach(2))
     }
 }
