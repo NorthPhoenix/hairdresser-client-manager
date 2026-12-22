@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * Quiet is counted from the start of the last request on a clock that goes on while the phone
  * sleeps, so a phone left on the table counts as quiet too. A start of the app counts as after a
- * quiet spell.
+ * quiet spell, and so does the request after a wake that got no answer ([missed]).
  */
 class ServerWake(
     /** How long without a request counts as a quiet spell, in milliseconds. */
@@ -43,7 +43,15 @@ class ServerWake(
         }
     }
 
-    /** How long the server was asked nothing: [minutes], or null when nothing was asked since the app started. */
+    /**
+     * The wake got no answer (as when the phone has no network yet on a return): the next request
+     * wakes the server again, as the first since the app started would.
+     */
+    fun missed() {
+        lastAsked.set(NEVER)
+    }
+
+    /** How long the server was asked nothing: [minutes], or null when nothing was asked since the app started, or the last wake got no answer. */
     data class Quiet(val minutes: Long?) {
         companion object {
             val sinceStart = Quiet(minutes = null)

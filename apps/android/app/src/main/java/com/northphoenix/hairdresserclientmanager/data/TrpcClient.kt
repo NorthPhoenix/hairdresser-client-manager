@@ -31,7 +31,10 @@ class TrpcClient(
     /** Sent with every request: the app's version (`X-App-Version-Code`, `X-App-Version-Name`), which the server keeps per Stylist. */
     private val appHeaders: Map<String, String> = emptyMap(),
     private val signIn: SignInTokens,
-    /** Which request is the first after a quiet spell, which wakes the server beside it (see [wakeServer]). Null: none does. */
+    /**
+     * Which request is the first after a quiet spell, which wakes the server beside it (see
+     * [wakeServer]). Null: none does, as a unit test that counts its requests wants.
+     */
     private val wake: ServerWake? = ServerWake(),
 ) {
     /**
@@ -98,7 +101,8 @@ class TrpcClient(
      * after a quiet spell starts and before that one has its token (see [ServerWake]). The server
      * starts an instance and wakes the database for it, and its answer is not read. The app's
      * version goes with it, as with every request. Its failure is nobody's concern: the request it
-     * was sent beside goes on as it would without it.
+     * was sent beside goes on as it would without it. One that got no answer is sent again with the
+     * next request.
      */
     private fun wakeServer(quiet: ServerWake.Quiet) {
         try {
@@ -108,7 +112,9 @@ class TrpcClient(
 
             http.newCall(request).enqueue(
                 object : Callback {
-                    override fun onFailure(call: Call, e: IOException) = Unit
+                    override fun onFailure(call: Call, e: IOException) {
+                        wake?.missed()
+                    }
 
                     override fun onResponse(call: Call, response: Response) = response.close()
                 },

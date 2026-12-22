@@ -21,7 +21,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class ServerWakeTest {
     private val minute = 60_000L
@@ -53,6 +55,18 @@ class ServerWakeTest {
 
         clock += 3 * 60 * minute
         assertEquals(ServerWake.Quiet(minutes = 180), wake.quietBefore())
+        assertNull(wake.quietBefore())
+    }
+
+    @Test
+    fun `after a wake that got no answer, the next request wakes the server again`() {
+        wake.quietBefore()
+        clock += 20 * minute
+        assertEquals(ServerWake.Quiet(minutes = 20), wake.quietBefore())
+
+        wake.missed()
+        clock += 30_000
+        assertEquals(ServerWake.Quiet.sinceStart, wake.quietBefore())
         assertNull(wake.quietBefore())
     }
 
@@ -94,11 +108,28 @@ class ServerWakeRequestTest {
         server.close()
     }
 
+    /** While set, a wake fails before it leaves the phone, as with no network. */
+    @Volatile
+    private var offline = false
+    private val wakesTried = AtomicInteger()
+
+    private val http = OkHttpClient.Builder()
+        .addInterceptor { chain ->
+            if (chain.request().url.encodedPath.endsWith("/app.wake")) {
+                wakesTried.incrementAndGet()
+                if (offline) {
+                    throw IOException("No network")
+                }
+            }
+            chain.proceed(chain.request())
+        }
+        .build()
+
     private fun apiWith(provider: suspend (fresh: Boolean) -> String? = { "token-1" }): HcmApi =
         HcmApi(
             TrpcClient(
                 server.url("/api/trpc").toString(),
-                OkHttpClient(),
+                http,
                 TrpcClient.versionHeaders(46, "1.44.0"),
                 SignInTokens(account = { "user-a" }, provider = provider),
                 ServerWake(now = { clock }),
@@ -116,12 +147,14 @@ class ServerWakeRequestTest {
     private fun RecordedRequest.isWake() = url.encodedPath == "/api/trpc/app.wake"
 
     /** Whether the server has got [count] wakes or more within a few seconds: nobody waits for a wake. */
-    private fun wakesReach(count: Int): Boolean {
+    private fun wakesReach(count: Int): Boolean = waitFor { synchronized(wakes) { wakes.size } >= count }
+
+    private fun waitFor(condition: () -> Boolean): Boolean {
         val deadline = System.currentTimeMillis() + 5_000
-        while (synchronized(wakes) { wakes.size } < count && System.currentTimeMillis() < deadline) {
+        while (!condition() && System.currentTimeMillis() < deadline) {
             Thread.sleep(20)
         }
-        return synchronized(wakes) { wakes.size } >= count
+        return condition()
     }
 
     @Test
@@ -197,6 +230,30 @@ class ServerWakeRequestTest {
         clock += 6 * 60_000
         assertTrue(api.listClients().isEmpty())
         assertTrue(wakesReach(2))
+    }
+
+    @Test
+    fun `a wake that could not leave the phone is sent again with the next request`() = runTest {
+        val api = apiWith()
+
+        offline = true
+        assertTrue(api.listClients().isEmpty())
+        // The wake fails on OkHttp's thread, not waited for: once it was tried, its failure follows at once.
+        assertTrue(waitFor { wakesTried.get() == 1 })
+        Thread.sleep(200)
+
+        // A minute later, well within the quiet spell, with the network back.
+        offline = false
+        clock += 60_000
+        assertTrue(api.listClients().isEmpty())
+        assertTrue(wakesReach(1))
+        assertEquals(2, wakesTried.get())
+
+        // Answered this time: the next request within five minutes does not wake it.
+        clock += 60_000
+        assertTrue(api.listClients().isEmpty())
+        Thread.sleep(300)
+        assertEquals(2, wakesTried.get())
     }
 
     @Test
