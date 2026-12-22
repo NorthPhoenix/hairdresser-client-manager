@@ -15,8 +15,9 @@ type WritesHead = { writeHead: (...args: never[]) => unknown; [recordsStatus]?: 
  * response that never calls it (Node calls it for them), and it runs in the request's context.
  * Recording never changes the response: the original `writeHead` gets the same arguments.
  *
- * It misses the first request of a new Vercel instance, whose response is written without passing
- * through here, so route handlers record the status of their Response too (`recordingStatus`).
+ * Up to Next.js 16.2 it missed the first request of a new Vercel instance, whose response was
+ * written before `register` had run, so route handlers record the status of their Response too
+ * (`recordingStatus`). From 16.5 Next.js waits for `register` first (docs/observability.md).
  */
 export function recordResponseStatus(responses: WritesHead): void {
   if (responses[recordsStatus]) {
