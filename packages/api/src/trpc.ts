@@ -1,10 +1,20 @@
 import { annotate, recordError, traced } from "@hcm/telemetry";
 import { initTRPC, TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { en } from "zod/locales";
 import { recordAppVersion } from "./appReleases";
 import type { TRPCContext } from "./context";
 import { timezoneText } from "./input";
 import { deleteUnusedFiles } from "./photoStorage";
+
+// Zod's English messages for what its own checks refuse ("Invalid option: expected one of ...").
+// Zod 4.4 set them as its module loaded, which a bundler that trusts zod's `"sideEffects": false`
+// left out (Next.js 16.5's Turbopack did): the refusals would all have said "Invalid input". Zod
+// 4.6 sets them when its first schema is made, if no language is set; this line keeps them
+// whatever a later zod does. The messages this API sets itself, which the app reads ("Text is too
+// long."), never depended on it.
+// English alone: `z.locales` would bring zod's other languages into the server's code too.
+z.config(en());
 
 const t = initTRPC.context<TRPCContext>().create({
   // No reply carries a stack trace, also not in development: failures are logged by the server

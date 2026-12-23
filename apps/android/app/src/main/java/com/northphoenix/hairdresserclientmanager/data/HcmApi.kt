@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import java.time.Instant
 
@@ -76,6 +77,20 @@ class HcmApi(private val trpc: TrpcClient) {
 
     /** The app's releases and their notes, and where the app is downloaded from. */
     suspend fun appReleases(): AppReleases = trpc.query("app.releases", JsonObject(emptyMap()))
+
+    /**
+     * A crash or a freeze found on this phone ([CrashReports]), with how many more were not kept.
+     * The server writes it into its log and stores nothing.
+     */
+    suspend fun reportCrash(report: CrashReport, droppedCount: Int) {
+        val input = buildJsonObject {
+            // The process id only tells the phone's own records apart.
+            hcmJson.encodeToJsonElement(CrashReport.serializer(), report).jsonObject.minus("pid").forEach { (key, value) -> put(key, value) }
+            if (droppedCount > 0) put("droppedCount", droppedCount)
+        }
+
+        trpc.mutation<JsonObject>("app.reportCrash", input)
+    }
 
     // --- clients ---
 
