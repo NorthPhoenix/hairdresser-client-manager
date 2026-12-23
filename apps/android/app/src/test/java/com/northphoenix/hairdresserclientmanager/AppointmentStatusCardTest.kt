@@ -48,8 +48,8 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 // Real text measuring, so that the layout tests see how wide a label is.
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-// A phone 411 dp wide, the emulator the app is tried on (Robolectric's own screen is 320 dp), in Russian.
-@Config(qualifiers = "ru-w411dp-h914dp-xxhdpi")
+// The emulator the app is tried on, a Pixel 7 (Robolectric's own screen is 320 dp wide), in Russian.
+@Config(qualifiers = "ru-w411dp-h914dp-420dpi")
 class AppointmentStatusCardTest {
     @get:Rule
     val compose = createComposeRule()
@@ -166,11 +166,14 @@ class AppointmentStatusCardTest {
 
         assertTrue("«Неявка» under «Отменена»", boundsOfText("Неявка").top > boundsOfText("Отменена").bottom)
         text("Завершена").assert(isWholeOnOneLine)
+        // Each as wide as the card, so neither breaks inside the word.
+        text("Отменена").assert(isWholeOnOneLine)
+        text("Неявка").assert(isWholeOnOneLine)
     }
 
     @Test
     fun changeIsBesideTheStatusAtTheUsualFontSize() {
-        // «Завершена», the longest status.
+        // «Завершена», the longest of the statuses the card shows as a result.
         showCard(AppointmentStatus.COMPLETED)
         val shown = boundsOfText("Завершена")
         val change = boundsOfChange()
@@ -203,13 +206,5 @@ class AppointmentStatusCardTest {
     private companion object {
         /** Android's largest font size (Settings → Display → Font size), 200 %, scaled as Android 14 and later scale it. */
         const val LargestFontScale = 2f
-
-        /** A text laid out on one line, with nothing of it cut off with «…». */
-        val isWholeOnOneLine = SemanticsMatcher("whole on one line") { node ->
-            val layouts = mutableListOf<TextLayoutResult>()
-            node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-            // Not `hasVisualOverflow`: a text that does not wrap is laid out as wide as its place and reports overflow.
-            layouts.single().let { it.lineCount == 1 && !it.isLineEllipsized(0) }
-        }
     }
 }

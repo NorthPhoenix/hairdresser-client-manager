@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -35,14 +36,15 @@ import java.time.ZoneId
 import java.util.Locale
 
 /**
- * An Appointment card as Home shows it, rendered: the outcome chips of an Appointment that has
- * started, which give it an outcome without opening it, and the reminder button of one that has
- * not, with the question that comes before a reminder at night. In Russian, as the Stylist uses the app.
+ * An Appointment card, rendered, with what Home gives it: outcome chips, which give the Appointment
+ * an outcome without opening it, or the reminder button with a question over it. Which of them Home
+ * gives a card, and when it asks about a start at night, is Home's (HomeOutcomesTest, NightStartTest).
+ * In Russian, as the Stylist uses the app.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-// A phone 411 dp wide, the emulator the app is tried on (Robolectric's own screen is 320 dp), in Russian.
-@Config(qualifiers = "ru-w411dp-h914dp-xxhdpi")
+// The emulator the app is tried on, a Pixel 7 (Robolectric's own screen is 320 dp wide), in Russian.
+@Config(qualifiers = "ru-w411dp-h914dp-420dpi")
 class AppointmentCardUiTest {
     @get:Rule
     val compose = createComposeRule()
@@ -114,6 +116,10 @@ class AppointmentCardUiTest {
         val noShow = compose.onNodeWithContentDescription("Неявка, Анна Петрова").getUnclippedBoundsInRoot()
 
         assertTrue("«Неявка» on a line under «Завершена»", noShow.top >= completed.bottom)
+        // Each label still whole on its chip (a chip's label is cut, not wrapped, when it is too wide).
+        for (label in listOf("Завершена", "Отменена", "Неявка")) {
+            compose.onNodeWithText(label, useUnmergedTree = true).assert(isWholeOnOneLine)
+        }
     }
 
     @Test
@@ -136,7 +142,7 @@ class AppointmentCardUiTest {
                 appointment.copy(startsAt = "2026-12-24T05:00:00Z"),
                 onClick = { taps += "open" },
                 onRemind = { taps += "remind" },
-                // As Home asks it for a start at 23:00.
+                // In Home's words, for a start at 23:00.
                 question = CardQuestion(
                     text = string(R.string.night_start_question, "23:00", "11:00"),
                     action = string(R.string.night_start_change, "11:00"),
