@@ -1387,6 +1387,8 @@ export const clientRouter = createTRPCRouter({
       };
     });
 
+    // In UTF-16 units, as the app counts a note (the inputs count code points, which is never
+    // more): no merge makes a note that the app's Client form would call too long.
     if (note.length > textLimits.note) {
       throw refusal("BAD_REQUEST", "Text is too long.", "merged_note_too_long");
     }

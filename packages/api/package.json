@@ -21,7 +21,7 @@
     "@hcm/shared": "workspace:*",
     "@hcm/telemetry": "workspace:*",
     "@trpc/server": "latest",
-    "zod": "latest"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@types/node": "^25.9.3",
