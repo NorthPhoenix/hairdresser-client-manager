@@ -90,6 +90,8 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // The Compose UI tests run on Robolectric, which needs the app's resources (strings, fonts, themes).
+        unitTests.isIncludeAndroidResources = true
     }
 }
 
@@ -128,4 +130,12 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
+    // Compose UI tests on the JVM (see README, "Compose UI tests"). Nothing of them is in the release app.
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    testImplementation(libs.robolectric)
+    // The empty activity the tests show a composable in. Robolectric looks activities up in the manifest of
+    // the resources AGP packages for the unit tests, which is the debug app's and leaves out test-only
+    // libraries: as a testImplementation, every test failed with "Unable to resolve activity".
+    debugImplementation(libs.compose.ui.test.manifest)
 }
