@@ -134,7 +134,8 @@ dependencies {
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test.junit4)
     testImplementation(libs.robolectric)
-    // The empty activity the tests show a composable in. Robolectric finds activities only in the app's
-    // own manifest, so it is declared in the debug app, which the unit tests run against.
+    // The empty activity the tests show a composable in. Robolectric looks activities up in the manifest of
+    // the resources AGP packages for the unit tests, which is the debug app's and leaves out test-only
+    // libraries: as a testImplementation, every test failed with "Unable to resolve activity".
     debugImplementation(libs.compose.ui.test.manifest)
 }

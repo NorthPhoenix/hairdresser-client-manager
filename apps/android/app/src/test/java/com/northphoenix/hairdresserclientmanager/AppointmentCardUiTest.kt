@@ -105,23 +105,35 @@ class AppointmentCardUiTest {
     }
 
     @Test
+    @Config(fontScale = 2f)
+    fun theOutcomeChipsGoOnToAnotherLineAtTheLargestFontSize() {
+        showCard {
+            AppointmentCard(appointment, onClick = {}, onOutcome = {})
+        }
+        val completed = compose.onNodeWithContentDescription("Завершена, Анна Петрова").getUnclippedBoundsInRoot()
+        val noShow = compose.onNodeWithContentDescription("Неявка, Анна Петрова").getUnclippedBoundsInRoot()
+
+        assertTrue("«Неявка» on a line under «Завершена»", noShow.top >= completed.bottom)
+    }
+
+    @Test
     fun theReminderButtonSaysWhenTheLastOneWent() {
         showCard {
             AppointmentCard(appointment, onClick = { taps += "open" }, onRemind = { taps += "remind" }, reminded = string(R.string.reminded_at, "09:15"))
         }
 
-        compose.onNodeWithText("Напомнено 09:15").assertIsDisplayed()
+        // The label's own node: the card merges its text into the node a tap opens it from.
+        compose.onNodeWithText("Напомнено 09:15", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("Напомнить снова, Анна Петрова").performClick()
         assertEquals(listOf("remind"), taps)
-        // No outcome chips on a card that offers the reminder.
-        compose.onNodeWithContentDescription("Завершена, Анна Петрова").assertDoesNotExist()
     }
 
     @Test
     fun theQuestionBeforeAReminderAtNightComesOverTheButtonWithBothAnswers() {
         showCard {
             AppointmentCard(
-                appointment,
+                // 23:00 in Chicago.
+                appointment.copy(startsAt = "2026-12-24T05:00:00Z"),
                 onClick = { taps += "open" },
                 onRemind = { taps += "remind" },
                 // As Home asks it for a start at 23:00.

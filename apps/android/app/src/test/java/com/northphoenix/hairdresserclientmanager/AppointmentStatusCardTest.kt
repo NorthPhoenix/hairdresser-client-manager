@@ -122,6 +122,13 @@ class AppointmentStatusCardTest {
         assertEquals(listOf(AppointmentStatus.SCHEDULED), picks)
         // The pick closes the menu.
         compose.onNodeWithText("Отменена").assertDoesNotExist()
+
+        // Once saved, Scheduled again: the outcomes are back.
+        status = picks.single()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Статус: Запланирована").assertIsDisplayed()
+        compose.onNodeWithText("Завершена").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Изменить статус").assertDoesNotExist()
     }
 
     @Test
