@@ -639,5 +639,18 @@
         "If saving a Client failed and another contact without a number is then picked with \"Import from contacts\", the first contact's number no longer stays in the form"
       ]
     }
+  },
+  {
+    "versionCode": 46,
+    "versionName": "1.44.0",
+    "date": "2026-12-23",
+    "notes": {
+      "ru": [
+        "Если приложение закроется с ошибкой или зависнет, оно теперь само сообщит об этом, чтобы причину можно было найти и исправить"
+      ],
+      "en": [
+        "If the app closes with an error or freezes, it now reports it by itself, so the cause can be found and fixed"
+      ]
+    }
   }
 ]
