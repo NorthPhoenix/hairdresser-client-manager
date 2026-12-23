@@ -149,6 +149,8 @@ cd apps/android
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
+The first `testDebugUnitTest` on a machine downloads Robolectric's Android framework (about 200 MB) for the Compose UI tests, from inside the tests rather than through Gradle, so it needs the network even where Gradle's own caches are filled (see `apps/android/README.md`, "Compose UI tests").
+
 For a faster web-only build check while working on Profile Share pages, use:
 
 ```sh

@@ -70,7 +70,7 @@ The unit tests can render a composable on the JVM, with Robolectric, and tap it,
 
 - runs with `@RunWith(RobolectricTestRunner::class)` and `@GraphicsMode(GraphicsMode.Mode.NATIVE)`, so text is measured with the app's fonts as on a phone;
 - sets `@Config(qualifiers = "ru-w411dp-h914dp-420dpi")`: Russian, as the Stylist uses the app, on the emulator's screen, a Pixel 7 (Robolectric's own screen is 320 dp wide and English); a test at the largest font size adds `@Config(fontScale = 2f)`, which Android scales as a phone does;
-- shows the composable with `androidx.compose.ui.test.junit4.v2.createComposeRule()` (the rule without `v2` is deprecated) inside `HcmTheme`, and inside `ScreenPadding` where the screen has it. A composable that shows times also needs `LocalTimeFormat`.
+- shows the composable with `androidx.compose.ui.test.junit4.v2.createComposeRule()` (the rule without `v2` is deprecated) inside `HcmTheme`, and inside `ScreenPadding` where the screen has it. A composable that shows times also needs `LocalTimeFormat` with the Stylist's language and timezone: without it the composable takes the test machine's, so a test could pass on one machine and fail on another.
 
 The rule takes one `setContent` per test; to show the composable again with something else, such as another status, keep that in a `mutableStateOf` and change it. A tappable card merges the text inside it into its own node, so find such text with `useUnmergedTree = true` to measure it. Take the app's text from its strings (`RuntimeEnvironment.getApplication().getString`) where a composable is given text.
 
