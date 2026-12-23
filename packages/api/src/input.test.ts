@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { foldSpaces, maxAmountCents, textLimits, toOneLine } from "./input";
 import { appRouter } from "./root";
+import { additionalClientsLimit } from "./routers/appointment";
 import type { TRPCContext } from "./context";
 import { firstIssueOf, withTransaction } from "./testSupport";
 
@@ -119,6 +121,23 @@ describe("text limits", () => {
         field
       });
     }
+  });
+
+  it("counts a limit in code points, so the app's own count (UTF-16 units) never passes it", async () => {
+    const { caller, db } = createCaller();
+    // One code point, two UTF-16 units as the app counts them.
+    const emoji = "💇";
+
+    await caller.clientProfile.save({ name: emoji.repeat(textLimits.name) });
+
+    expect(db.client.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ name: emoji.repeat(textLimits.name) })
+    });
+    await expect(firstIssueOf(caller.clientProfile.save({ name: emoji.repeat(textLimits.name + 1) }))).resolves.toEqual({
+      code: "BAD_REQUEST",
+      message: "Text is too long.",
+      field: "name"
+    });
   });
 
   it("accepts text of exactly the limit, counted after trimming", async () => {
@@ -469,5 +488,163 @@ describe("amounts and other numbers", () => {
     }
 
     expect(db.client.create).not.toHaveBeenCalled();
+  });
+});
+
+// A zod schema as its own description of itself (`_zod.def`), which is how the lists are found.
+type SchemaDefinition = { type: string; checks?: { _zod: { def: { check: string } } }[]; [key: string]: unknown };
+type Schema = { _zod: { def: SchemaDefinition } };
+
+const isSchema = (value: unknown): value is Schema => typeof value === "object" && value !== null && "_zod" in value && "def" in (value as Schema)._zod;
+
+/**
+ * Where [schema] takes a list (an array, a set or a map) whose length zod does not check before its
+ * elements, by path. Zod checks it first when the list has a largest size among the size checks
+ * it begins with (`.min()`, `.max()`, `.length()`): a check of another kind before `.max()`, such
+ * as `.refine()`, may change the list, so zod then reads every element first. A record, a tuple's
+ * rest and an object's checked extra keys (`.catchall()`) take any number of entries, and no
+ * size check bounds them.
+ */
+function unboundedLists(schema: Schema, path = "", found: string[] = []): string[] {
+  const definition = schema._zod.def;
+
+  if (["array", "set", "map"].includes(definition.type)) {
+    const sizeChecks = [];
+
+    for (const check of definition.checks ?? []) {
+      if (!/_(length|size)$|_equals$/.test(check._zod.def.check)) {
+        break;
+      }
+      sizeChecks.push(check._zod.def.check);
+    }
+
+    if (!sizeChecks.some((check) => check === "max_length" || check === "max_size" || check === "length_equals" || check === "size_equals")) {
+      found.push(path);
+    }
+  }
+
+  const { catchall, rest } = definition;
+  const checksExtraKeys = isSchema(catchall) && !["unknown", "any", "never"].includes(catchall._zod.def.type);
+
+  if (definition.type === "record" || (definition.type === "tuple" && isSchema(rest)) || (definition.type === "object" && checksExtraKeys)) {
+    found.push(path);
+  }
+
+  for (const [key, value] of Object.entries(definition)) {
+    if (key === "checks") {
+      continue;
+    }
+
+    const inner = isSchema(value)
+      ? [[value, key === "element" ? `${path}[]` : path] as const]
+      : Array.isArray(value)
+        ? value.filter(isSchema).map((option) => [option, path] as const)
+        : key === "shape" && typeof value === "object" && value !== null
+          ? Object.entries(value).filter((entry): entry is [string, Schema] => isSchema(entry[1])).map(([field, child]) => [child, path ? `${path}.${field}` : field] as const)
+          : [];
+
+    for (const [child, childPath] of inner) {
+      unboundedLists(child, childPath, found);
+    }
+  }
+
+  return found;
+}
+
+type ProcedureWithInputs = { _def: { inputs: Schema[] } };
+const procedures = appRouter._def.procedures as unknown as Record<string, ProcedureWithInputs>;
+
+/** The input schema of the procedure called [name], as the router checks a request with it. */
+function inputOf(name: string) {
+  const [input] = procedures[name]!._def.inputs;
+
+  return input as unknown as z.ZodType;
+}
+
+describe("lists", () => {
+  // Zod looks at a list's length before its elements only when the list has a bound. A list
+  // without one, sent with millions of wrong elements (a 4.5 MB request holds two million), makes
+  // zod keep an issue for each and the refusal name them all: gigabytes of memory for one request.
+  it("has a bound on every list a procedure takes, and no record", () => {
+    const found = Object.entries(procedures).flatMap(([name, procedure]) =>
+      procedure._def.inputs.flatMap((input) => unboundedLists(input).map((path) => `${name}: ${path}`))
+    );
+
+    expect(found).toEqual([]);
+  });
+
+  it("finds a list without a bound wherever it is in an input", () => {
+    const schema = z.object({
+      ids: z.array(z.string()).optional(),
+      clients: z.array(z.object({ ids: z.array(z.string()).max(5) })).max(5),
+      either: z.union([z.object({ tags: z.set(z.string()) }), z.string()]),
+      cleaned: z.array(z.string()).max(5).transform((ids) => ids).pipe(z.array(z.string())),
+      checkedFirst: z.array(z.string()).refine((ids) => ids.length > 0).max(5),
+      sized: z.array(z.string()).min(1).length(2).refine((ids) => ids.length > 0),
+      byName: z.record(z.string(), z.string()),
+      pair: z.tuple([z.string(), z.number()]),
+      pairThenMore: z.tuple([z.string()]).rest(z.number()),
+      extraChecked: z.object({ name: z.string() }).catchall(z.number()),
+      extraRefused: z.strictObject({ name: z.string() }),
+      extraKept: z.looseObject({ name: z.string() })
+    });
+
+    expect(unboundedLists(schema as unknown as Schema)).toEqual(["ids", "either.tags", "cleaned", "checkedFirst", "byName", "pairThenMore", "extraChecked"]);
+  });
+
+  it("refuses an Appointment with too many additional Clients without reading them, with one issue", async () => {
+    const { caller } = createCaller();
+    const tooMany = Array.from({ length: 200_000 }, () => 1) as unknown as string[];
+    const refusal = await caller.appointment
+      .create({ primaryClientId: "client_1", startsAt: "2026-06-13T15:00:00.000Z", additionalClientIds: tooMany })
+      .then(
+        () => {
+          throw new Error("The call was not refused.");
+        },
+        (reason: { code: string; message: string }) => reason
+      );
+
+    expect(refusal.code).toBe("BAD_REQUEST");
+    expect(JSON.parse(refusal.message)).toEqual([expect.objectContaining({ code: "too_big", path: ["additionalClientIds"] })]);
+  });
+
+  it("takes an Appointment with as many additional Clients as the bound", () => {
+    const create = inputOf("appointment.create");
+    const clientIds = (count: number) => Array.from({ length: count }, (_, index) => `client_${index + 2}`);
+
+    expect(create.safeParse({ primaryClientId: "client_1", startsAt: "2026-06-13T15:00:00.000Z", additionalClientIds: clientIds(additionalClientsLimit) }).success).toBe(true);
+    expect(create.safeParse({ primaryClientId: "client_1", startsAt: "2026-06-13T15:00:00.000Z", additionalClientIds: clientIds(additionalClientsLimit + 1) }).success).toBe(false);
+    expect(create.parse({ primaryClientId: "client_1", startsAt: "2026-06-13T15:00:00.000Z" })).toMatchObject({ additionalClientIds: [] });
+  });
+
+  it("refuses a request without a sign-in before it reads the input", async () => {
+    const { db } = createCaller();
+    const caller = appRouter.createCaller({ clerkAuth: { userId: null }, db: withTransaction(db), photoOrigins: [] } as unknown as TRPCContext);
+    const tooMany = Array.from({ length: 1000 }, () => 1) as unknown as string[];
+
+    await expect(caller.appointment.create({ primaryClientId: "client_1", startsAt: "not a time", additionalClientIds: tooMany })).rejects.toMatchObject({
+      code: "UNAUTHORIZED"
+    });
+  });
+});
+
+describe("times", () => {
+  // The app sends java.time's Instant.toString(), which always has the seconds and has a fraction
+  // only when there is one; an expected `updatedAt` is the server's own, with milliseconds. Zod
+  // 4.5 and later refuse a time without seconds, which the app has never sent.
+  const sent = ["2026-06-13T15:00:00Z", "2026-06-13T15:00:00.120Z", "2026-06-13T15:00:00.123456789Z", new Date("2026-06-13T15:00:00Z").toISOString()];
+
+  it.each(sent)("takes %s wherever the app sends a time", (time) => {
+    const inputs = [
+      ["appointment.create", { primaryClientId: "client_1", startsAt: time, endsAt: time }],
+      ["appointment.update", { id: "appointment_1", startsAt: time, endsAt: time }],
+      ["appointment.list", { start: time, end: time }],
+      ["clientProfile.save", { id: "client_1", name: "Anna", expectedUpdatedAt: time }],
+      ["stylist.saveSettings", { language: "en", timezone: "UTC", salonAddress: "", expectedUpdatedAt: time }]
+    ] as const;
+
+    for (const [name, input] of inputs) {
+      expect(inputOf(name).safeParse(input).error?.issues, name).toBeUndefined();
+    }
   });
 });

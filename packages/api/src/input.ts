@@ -13,7 +13,11 @@ import { z } from "zod";
  */
 export const maxAmountCents = 999_999_999;
 
-/** Longest text of each kind, counted like `String.length` after the text is trimmed. */
+/**
+ * Longest text of each kind after the text is trimmed, in Unicode code points as zod counts them
+ * (an emoji such as 💇 is one). The app counts `String.length`, UTF-16 units (💇 is two), which
+ * is never less, so a text the app lets through always fits.
+ */
 export const textLimits = {
   // Client name, Service name, Service Menu Item name.
   name: 100,

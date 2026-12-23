@@ -8,9 +8,11 @@ import { timezoneText } from "./input";
 import { deleteUnusedFiles } from "./photoStorage";
 
 // Zod's English messages for what its own checks refuse ("Invalid option: expected one of ...").
-// Zod sets them as its module loads, which a bundler that trusts zod's `"sideEffects": false`
-// leaves out (Next.js 16.5's Turbopack does): the refusals would all say "Invalid input". The
-// messages this API sets itself, which the app reads ("Text is too long."), never depended on it.
+// Zod 4.4 set them as its module loaded, which a bundler that trusts zod's `"sideEffects": false`
+// left out (Next.js 16.5's Turbopack did): the refusals would all have said "Invalid input". Zod
+// 4.6 sets them when its first schema is made, if no language is set; this line keeps them
+// whatever a later zod does. The messages this API sets itself, which the app reads ("Text is too
+// long."), never depended on it.
 // English alone: `z.locales` would bring zod's other languages into the server's code too.
 z.config(en());
 

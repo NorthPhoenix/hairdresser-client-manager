@@ -128,9 +128,15 @@ const dateRangeInput = z.object({
   end: z.string().datetime()
 });
 
+// Far more Clients than a group Appointment has. Every list in an input has a bound because zod
+// checks a list's length before its elements only when there is one: without it, a request with a
+// list of millions of wrong elements makes zod keep one issue per element, over a gigabyte of
+// memory.
+export const additionalClientsLimit = 100;
+
 const appointmentCreateInput = z.object({
   primaryClientId: z.string().optional(),
-  additionalClientIds: z.array(z.string()).default([]),
+  additionalClientIds: z.array(z.string()).max(additionalClientsLimit).default([]),
   inlineClientName: nameText.optional(),
   startsAt: z.string().datetime(),
   endsAt: z.string().datetime().optional(),
