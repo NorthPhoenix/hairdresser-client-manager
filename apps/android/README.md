@@ -68,13 +68,13 @@ Run from `apps/android`:
 
 The unit tests can render a composable on the JVM, with Robolectric, and tap it, read what it shows and TalkBack hears, and measure where it lays out. `AppointmentStatusCardTest` and `AppointmentCardUiTest` are examples. A test class:
 
-- runs with `@RunWith(RobolectricTestRunner::class)` and `@GraphicsMode(GraphicsMode.Mode.NATIVE)`, so text is measured as on a phone;
-- sets `@Config(qualifiers = "ru-w411dp-h914dp-xxhdpi")`: Russian, as the Stylist uses the app, on a phone 411 dp wide (Robolectric's own screen is 320 dp wide and English);
-- shows the composable with `createComposeRule()` inside `HcmTheme`, and inside `ScreenPadding` where the screen has it. A composable that shows times also needs `LocalTimeFormat`.
+- runs with `@RunWith(RobolectricTestRunner::class)` and `@GraphicsMode(GraphicsMode.Mode.NATIVE)`, so text is measured with the app's fonts as on a phone;
+- sets `@Config(qualifiers = "ru-w411dp-h914dp-xxhdpi")`: Russian, as the Stylist uses the app, on a phone 411 dp wide (Robolectric's own screen is 320 dp wide and English); a test at the largest font size adds `@Config(fontScale = 2f)`, which Android scales as a phone does;
+- shows the composable with `androidx.compose.ui.test.junit4.v2.createComposeRule()` (the rule without `v2` is deprecated) inside `HcmTheme`, and inside `ScreenPadding` where the screen has it. A composable that shows times also needs `LocalTimeFormat`.
 
-The rule takes one `setContent` per test; to show the composable again with something else (a status, a font size with `DeviceConfigurationOverride.FontScale`), keep that in a `mutableStateOf` and change it. A tappable card merges the text inside it into its own node, so find such text with `useUnmergedTree = true` to measure it.
+The rule takes one `setContent` per test; to show the composable again with something else, such as another status, keep that in a `mutableStateOf` and change it. A tappable card merges the text inside it into its own node, so find such text with `useUnmergedTree = true` to measure it. Take the app's text from its strings (`RuntimeEnvironment.getApplication().getString`) where a composable is given text.
 
-`src/test/resources/robolectric.properties` gives the tests a plain `Application` rather than `HcmApplication`, which would set the test's crash handler and start the app's services. The empty activity the rule shows the composable in comes from `ui-test-manifest`, a `debugImplementation`: Robolectric looks for activities in the app's own manifest, so the debug app declares it; the release app does not. The first run downloads Robolectric's Android framework (about 200 MB) into `~/.m2`.
+`src/test/resources/robolectric.properties` gives the tests a plain `Application` rather than `HcmApplication`, which would set the test's crash handler and start the app's services, and names the Android version they run on. The empty activity the rule shows the composable in comes from `ui-test-manifest`, a `debugImplementation`: Robolectric looks for activities in the app's own manifest, so the debug app declares it; the release app does not. The first run downloads Robolectric's Android framework (about 200 MB) into `~/.m2`. Its native graphics run on Linux x86-64, macOS and Windows, not on Linux on ARM.
 
 ## Running without provider credentials
 

@@ -2,31 +2,34 @@ package com.northphoenix.hairdresserclientmanager
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.DeviceConfigurationOverride
-import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
 import com.northphoenix.hairdresserclientmanager.data.AppointmentStatus
-import com.northphoenix.hairdresserclientmanager.ui.screens.AppointmentStatusCard
 import com.northphoenix.hairdresserclientmanager.ui.components.ScreenPadding
+import com.northphoenix.hairdresserclientmanager.ui.screens.AppointmentStatusCard
 import com.northphoenix.hairdresserclientmanager.ui.theme.HcmTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -39,13 +42,13 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * The «Статус» card of the Appointment screen, rendered: the outcomes it offers a Scheduled
- * Appointment, the menu of another status, what TalkBack hears, and how it lays out at the largest
- * font size. In Russian, as the Stylist uses the app.
+ * Appointment, the menu of another status, what TalkBack hears, and how it lays out at the usual
+ * and at the largest font size. In Russian, as the Stylist uses the app.
  */
 @RunWith(RobolectricTestRunner::class)
 // Real text measuring, so that the layout tests see how wide a label is.
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-// A phone 411 dp wide (Robolectric's own screen is 320 dp), in Russian.
+// A phone 411 dp wide, the emulator the app is tried on (Robolectric's own screen is 320 dp), in Russian.
 @Config(qualifiers = "ru-w411dp-h914dp-xxhdpi")
 class AppointmentStatusCardTest {
     @get:Rule
@@ -54,15 +57,18 @@ class AppointmentStatusCardTest {
     /** What the card was asked for, in order. The card only asks; the screen saves and gives it the new status. */
     private val picks = mutableListOf<AppointmentStatus>()
     private var status by mutableStateOf(AppointmentStatus.SCHEDULED)
-    private var fontScale by mutableFloatStateOf(1f)
 
-    private fun showCard(shown: AppointmentStatus) {
+    /** The theme's size for the status, before the card makes it smaller to fit. */
+    private var statusSize = TextUnit.Unspecified
+
+    /** The card as on the Appointment screen, inside its padding; or [width] wide. */
+    private fun showCard(shown: AppointmentStatus, width: Dp? = null) {
         status = shown
         compose.setContent {
-            DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(fontScale)) {
-                HcmTheme {
-                    // As on the Appointment screen, inside its padding.
-                    Box(Modifier.padding(horizontal = ScreenPadding)) {
+            HcmTheme {
+                statusSize = MaterialTheme.typography.headlineSmall.fontSize
+                Box(Modifier.padding(horizontal = ScreenPadding)) {
+                    Box(if (width != null) Modifier.width(width) else Modifier) {
                         AppointmentStatusCard(status) { picks += it }
                     }
                 }
@@ -70,9 +76,17 @@ class AppointmentStatusCardTest {
         }
     }
 
-    private fun boundsOfText(text: String): DpRect = compose.onNodeWithText(text, useUnmergedTree = true).getUnclippedBoundsInRoot()
+    private fun text(text: String): SemanticsNodeInteraction = compose.onNodeWithText(text, useUnmergedTree = true)
+
+    private fun boundsOfText(text: String): DpRect = text(text).getUnclippedBoundsInRoot()
 
     private fun boundsOfChange(): DpRect = compose.onNodeWithContentDescription("Изменить статус").getUnclippedBoundsInRoot()
+
+    private fun layoutOf(text: String): TextLayoutResult {
+        val layouts = mutableListOf<TextLayoutResult>()
+        text(text).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        return layouts.single()
+    }
 
     @Test
     fun aScheduledAppointmentOffersTheThreeOutcomes() {
@@ -129,44 +143,58 @@ class AppointmentStatusCardTest {
     }
 
     @Test
-    fun cancelAndNoShowAreSideBySideAndOneUnderTheOtherAtTheLargestFont() {
+    fun cancelAndNoShowAreSideBySideAtTheUsualFontSize() {
         showCard(AppointmentStatus.SCHEDULED)
-        var canceled = boundsOfText("Отменена")
-        var noShow = boundsOfText("Неявка")
+        val canceled = boundsOfText("Отменена")
+        val noShow = boundsOfText("Неявка")
 
-        assertEquals("side by side: on one line", canceled.top.value, noShow.top.value, 0.5f)
-        assertTrue("side by side: «Неявка» after «Отменена»", noShow.left > canceled.right)
-
-        fontScale = LargestFontScale
-        compose.waitForIdle()
-        canceled = boundsOfText("Отменена")
-        noShow = boundsOfText("Неявка")
-
-        assertTrue("stacked: «Неявка» under «Отменена»", noShow.top > canceled.bottom)
-        compose.onNodeWithText("Завершена", useUnmergedTree = true).assert(isWholeOnOneLine)
+        assertEquals("on one line", canceled.top.value, noShow.top.value, 0.5f)
+        assertTrue("«Неявка» after «Отменена»", noShow.left > canceled.right)
     }
 
     @Test
-    fun changeIsBesideTheStatusAndUnderItAtTheLargestFont() {
-        showCard(AppointmentStatus.NO_SHOW)
-        var shown = boundsOfText("Неявка")
-        var change = boundsOfChange()
+    @Config(fontScale = LargestFontScale)
+    fun cancelAndNoShowAreOneUnderTheOtherAtTheLargestFontSize() {
+        showCard(AppointmentStatus.SCHEDULED)
 
-        assertTrue("beside: «Изменить» after the status", change.left > shown.right)
-        assertTrue("beside: on the status's line", change.top < shown.bottom && shown.top < change.bottom)
+        assertTrue("«Неявка» under «Отменена»", boundsOfText("Неявка").top > boundsOfText("Отменена").bottom)
+        text("Завершена").assert(isWholeOnOneLine)
+    }
 
-        fontScale = LargestFontScale
-        compose.waitForIdle()
-        shown = boundsOfText("Неявка")
-        change = boundsOfChange()
+    @Test
+    fun changeIsBesideTheStatusAtTheUsualFontSize() {
+        // «Завершена», the longest status.
+        showCard(AppointmentStatus.COMPLETED)
+        val shown = boundsOfText("Завершена")
+        val change = boundsOfChange()
 
-        assertTrue("under: «Изменить» below the status", change.top > shown.bottom)
-        // A status too wide for the card at this size is set smaller rather than cut.
-        compose.onNodeWithText("Неявка", useUnmergedTree = true).assert(isWholeOnOneLine)
+        assertTrue("«Изменить» after the status", change.left > shown.right)
+        assertTrue("on the status's line", change.top < shown.bottom && shown.top < change.bottom)
+    }
+
+    @Test
+    @Config(fontScale = LargestFontScale)
+    fun changeIsUnderTheStatusAtTheLargestFontSize() {
+        showCard(AppointmentStatus.COMPLETED)
+
+        assertTrue("«Изменить» under the status", boundsOfChange().top > boundsOfText("Завершена").bottom)
+        text("Завершена").assert(isWholeOnOneLine)
+        assertEquals("room for it at its own size", statusSize, layoutOf("Завершена").layoutInput.style.fontSize)
+    }
+
+    @Test
+    @Config(fontScale = LargestFontScale)
+    fun aStatusTooWideForTheCardIsSetSmallerRatherThanCut() {
+        // Narrower than «Завершена» at this size, with its icon beside it.
+        showCard(AppointmentStatus.COMPLETED, width = 230.dp)
+
+        text("Завершена").assert(isWholeOnOneLine)
+        val size = layoutOf("Завершена").layoutInput.style.fontSize
+        assertTrue("smaller: $size of $statusSize", size.value < statusSize.value)
     }
 
     private companion object {
-        /** Android's largest font size (Settings → Display → Font size), 200 %. */
+        /** Android's largest font size (Settings → Display → Font size), 200 %, scaled as Android 14 and later scale it. */
         const val LargestFontScale = 2f
 
         /** A text laid out on one line, with nothing of it cut off with «…». */

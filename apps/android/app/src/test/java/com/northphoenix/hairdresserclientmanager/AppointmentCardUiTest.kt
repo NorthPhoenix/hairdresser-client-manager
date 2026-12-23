@@ -7,7 +7,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -28,19 +28,20 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.ZoneId
 import java.util.Locale
 
 /**
- * An Appointment card as Home shows it, rendered: the outcome chips of a visit that has started,
- * which give it an outcome without opening it, and the reminder button of one that has not, with
- * the question that comes before a reminder at night. In Russian, as the Stylist uses the app.
+ * An Appointment card as Home shows it, rendered: the outcome chips of an Appointment that has
+ * started, which give it an outcome without opening it, and the reminder button of one that has
+ * not, with the question that comes before a reminder at night. In Russian, as the Stylist uses the app.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-// A phone 411 dp wide (Robolectric's own screen is 320 dp), in Russian.
+// A phone 411 dp wide, the emulator the app is tried on (Robolectric's own screen is 320 dp), in Russian.
 @Config(qualifiers = "ru-w411dp-h914dp-xxhdpi")
 class AppointmentCardUiTest {
     @get:Rule
@@ -52,14 +53,17 @@ class AppointmentCardUiTest {
     private val appointment = Appointment(
         id = "a1",
         primaryClientId = "c1",
-        primaryClientName = "Наташа Орлова",
-        participants = listOf(AppointmentParticipant(clientId = "c1", name = "Наташа Орлова", isPrimary = true)),
+        primaryClientName = "Анна Петрова",
+        participants = listOf(AppointmentParticipant(clientId = "c1", name = "Анна Петрова", isPrimary = true)),
         services = listOf(AppointmentService(id = "s1", clientId = "c1", name = "Стрижка", priceCents = 4000)),
         // 12:30 in Chicago.
         startsAt = "2026-12-23T18:30:00Z",
         status = AppointmentStatus.SCHEDULED,
         locationType = LocationType.IN_SALON,
     )
+
+    /** The app's own text, in Russian. */
+    private fun string(id: Int, vararg args: Any): String = RuntimeEnvironment.getApplication().getString(id, *args)
 
     private fun showCard(card: @Composable () -> Unit) {
         compose.setContent {
@@ -79,9 +83,9 @@ class AppointmentCardUiTest {
         }
 
         // Each chip is read out with the Client, as the chips of several cards sound alike.
-        compose.onNodeWithContentDescription("Завершена, Наташа Орлова").performClick()
-        compose.onNodeWithContentDescription("Отменена, Наташа Орлова").performClick()
-        compose.onNodeWithContentDescription("Неявка, Наташа Орлова").performClick()
+        compose.onNodeWithContentDescription("Завершена, Анна Петрова").performClick()
+        compose.onNodeWithContentDescription("Отменена, Анна Петрова").performClick()
+        compose.onNodeWithContentDescription("Неявка, Анна Петрова").performClick()
         assertEquals(listOf("COMPLETED", "CANCELED", "NO_SHOW"), taps)
 
         // A tap anywhere else on the card opens the Appointment.
@@ -94,8 +98,8 @@ class AppointmentCardUiTest {
         showCard {
             AppointmentCard(appointment, onClick = {}, onOutcome = {})
         }
-        val completed = compose.onNodeWithContentDescription("Завершена, Наташа Орлова").getUnclippedBoundsInRoot()
-        val noShow = compose.onNodeWithContentDescription("Неявка, Наташа Орлова").getUnclippedBoundsInRoot()
+        val completed = compose.onNodeWithContentDescription("Завершена, Анна Петрова").getUnclippedBoundsInRoot()
+        val noShow = compose.onNodeWithContentDescription("Неявка, Анна Петрова").getUnclippedBoundsInRoot()
 
         assertEquals(completed.top.value, noShow.top.value, 0.5f)
     }
@@ -103,14 +107,14 @@ class AppointmentCardUiTest {
     @Test
     fun theReminderButtonSaysWhenTheLastOneWent() {
         showCard {
-            AppointmentCard(appointment, onClick = { taps += "open" }, onRemind = { taps += "remind" }, reminded = "Напомнили в 09:15")
+            AppointmentCard(appointment, onClick = { taps += "open" }, onRemind = { taps += "remind" }, reminded = string(R.string.reminded_at, "09:15"))
         }
 
-        compose.onNodeWithText("Напомнили в 09:15").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Напомнить снова, Наташа Орлова").performClick()
+        compose.onNodeWithText("Напомнено 09:15").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Напомнить снова, Анна Петрова").performClick()
         assertEquals(listOf("remind"), taps)
         // No outcome chips on a card that offers the reminder.
-        compose.onNodeWithContentDescription("Завершена, Наташа Орлова").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Завершена, Анна Петрова").assertDoesNotExist()
     }
 
     @Test
@@ -120,18 +124,19 @@ class AppointmentCardUiTest {
                 appointment,
                 onClick = { taps += "open" },
                 onRemind = { taps += "remind" },
+                // As Home asks it for a start at 23:00.
                 question = CardQuestion(
-                    text = "Начало в 23:00. Может быть, 11:00?",
-                    action = "Изменить на 11:00",
+                    text = string(R.string.night_start_question, "23:00", "11:00"),
+                    action = string(R.string.night_start_change, "11:00"),
                     onAction = { taps += "change" },
-                    secondAction = "Время верное",
+                    secondAction = string(R.string.night_start_keep),
                     onSecondAction = { taps += "keep" },
                 ),
             )
         }
         // The text's own node: the card merges what it holds into the node a tap opens it from.
-        val question = compose.onNodeWithText("Начало в 23:00. Может быть, 11:00?", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        val remind = compose.onNodeWithContentDescription("Напомнить, Наташа Орлова").getUnclippedBoundsInRoot()
+        val question = compose.onNodeWithText("Начало в 23:00. Может быть, в 11:00?", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val remind = compose.onNodeWithContentDescription("Напомнить, Анна Петрова").getUnclippedBoundsInRoot()
 
         assertTrue("the question over the button", question.bottom <= remind.top)
 
