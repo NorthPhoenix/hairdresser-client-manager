@@ -90,6 +90,8 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // The Compose UI tests run on Robolectric, which needs the app's resources (strings, fonts, themes).
+        unitTests.isIncludeAndroidResources = true
     }
 }
 
@@ -128,4 +130,11 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
+    // Compose UI tests on the JVM (see README, "Compose UI tests"). Nothing of them is in the release app.
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    testImplementation(libs.robolectric)
+    // The empty activity the tests show a composable in. Robolectric finds activities only in the app's
+    // own manifest, so it is declared in the debug app, which the unit tests run against.
+    debugImplementation(libs.compose.ui.test.manifest)
 }
