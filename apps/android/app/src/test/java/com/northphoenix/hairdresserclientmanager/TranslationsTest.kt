@@ -392,10 +392,13 @@ class TranslationsTest {
         assertEquals(atHome, reminder(Language.RU, atRitas))
         assertEquals("Reminder: your appointment is scheduled for Oct 9, 2026, 9:00 AM. Location: at home.", reminder(Language.EN, atRitas))
 
-        // An address typed for the visit that has since become the Client's own (spaces aside) is theirs too.
-        val typedThenSaved = atRitas.copy(customLocationAddress = " ул. Ленина, 5 ")
-        assertTrue(ClientReminder.isAtRecipientsHome(typedThenSaved))
-        assertEquals(atHome, reminder(Language.RU, typedThenSaved))
+        // An address typed for the visit that has since become the Client's own is theirs too (spaces aside).
+        for (typed in listOf("ул. Ленина, 5", " ул. Ленина, 5 ")) {
+            val typedThenSaved = atRitas.copy(customLocationAddress = typed)
+
+            assertTrue(ClientReminder.isAtRecipientsHome(typedThenSaved))
+            assertEquals(atHome, reminder(Language.RU, typedThenSaved))
+        }
 
         // Elsewhere the Client needs the address: one typed for the visit, also another Client's home.
         for (typed in listOf("ул. Садовая, 3", "ул. Мира, 1")) {
@@ -405,7 +408,7 @@ class TranslationsTest {
             assertEquals("Напоминание: ваша запись назначена на $russianTime. Адрес: $typed.", reminder(Language.RU, elsewhere))
         }
 
-        // The reminder goes to the primary Client, so another Client's address is not the recipient's.
+        // The recipient is the primary Client, wherever they are in the list: here the second one, at their own address.
         val atVeras = reminderAppointment(
             address = "ул. Мира, 1",
             location = LocationType.AT_HOME,
@@ -413,6 +416,16 @@ class TranslationsTest {
             participants = listOf(rita.copy(isPrimary = false), grandma.copy(isPrimary = true)),
         )
         assertTrue(ClientReminder.isAtRecipientsHome(atVeras))
+        assertEquals(atHome, reminder(Language.RU, atVeras))
+
+        // A Client with no address saved: the address typed for the visit is all the Client has to go on.
+        val noSavedAddress = atRitas.copy(
+            locationAddress = "ул. Ленина, 5",
+            customLocationAddress = "ул. Ленина, 5",
+            participants = listOf(rita.copy(address = "")),
+        )
+        assertFalse(ClientReminder.isAtRecipientsHome(noSavedAddress))
+        assertEquals("Напоминание: ваша запись назначена на $russianTime. Адрес: ул. Ленина, 5.", reminder(Language.RU, noSavedAddress))
 
         // In the salon it keeps the salon's address.
         val inSalon = reminderAppointment(address = "ул. Ленина, 5", participants = listOf(rita))
