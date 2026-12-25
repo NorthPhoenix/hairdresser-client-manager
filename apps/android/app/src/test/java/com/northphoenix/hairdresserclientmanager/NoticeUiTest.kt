@@ -1,0 +1,241 @@
+package com.northphoenix.hairdresserclientmanager
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertTouchWidthIsEqualTo
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
+import com.northphoenix.hairdresserclientmanager.ui.HcmSnackbarHost
+import com.northphoenix.hairdresserclientmanager.ui.LocalSnackbarHostState
+import com.northphoenix.hairdresserclientmanager.ui.NoticeVisuals
+import com.northphoenix.hairdresserclientmanager.ui.theme.HcmTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * A notice, rendered as every screen and sheet shows it: it can be closed before its time is up, by
+ * its X or by swiping it off to either side, and closing it never does what its button offers.
+ * In Russian, as the Stylist uses the app.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+// The emulator the app is tried on, a Pixel 7 (Robolectric's own screen is 320 dp wide), in Russian.
+@Config(qualifiers = "ru-w411dp-h914dp-420dpi")
+class NoticeUiTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val hostState = SnackbarHostState()
+
+    /** The notice on screen; a new one replaces it, as HcmApp shows the next notice. */
+    private var shown by mutableStateOf<NoticeVisuals?>(null)
+
+    /** How each notice ended, in order: closed (Dismissed) or its button tapped (ActionPerformed). */
+    private val results = mutableListOf<SnackbarResult>()
+
+    /** The app's own text, in the test's language. */
+    private fun string(id: Int, vararg args: Any): String = RuntimeEnvironment.getApplication().getString(id, *args)
+
+    /** A Home outcome's notice, with «Отменить» as the app shows it after a chip. */
+    private fun outcomeNotice(name: String = "Ольга Иванова") = NoticeVisuals(
+        message = string(R.string.home_outcome_completed, name),
+        messageRes = R.string.home_outcome_completed,
+        isError = false,
+        args = listOf(name),
+        actionRes = R.string.notice_undo,
+        actionLabel = string(R.string.notice_undo),
+    )
+
+    private fun errorNotice() = NoticeVisuals(
+        message = string(R.string.error_already_saved_as_before),
+        messageRes = R.string.error_already_saved_as_before,
+        isError = true,
+    )
+
+    private fun show(notice: NoticeVisuals) {
+        shown = notice
+        compose.waitForIdle()
+    }
+
+    private fun setUp() {
+        compose.setContent {
+            CompositionLocalProvider(LocalSnackbarHostState provides hostState) {
+                HcmTheme {
+                    // At the bottom, as a screen's Scaffold puts it.
+                    Box(Modifier.fillMaxSize()) { HcmSnackbarHost(Modifier.align(Alignment.BottomCenter)) }
+                }
+            }
+            val notice = shown
+            LaunchedEffect(notice) {
+                if (notice != null) {
+                    results += hostState.showSnackbar(notice)
+                }
+            }
+        }
+    }
+
+    private fun closeLabel() = string(R.string.notice_close)
+
+    @Test
+    fun theXClosesANoticeWithoutDoingWhatItsButtonOffers() {
+        setUp()
+        show(outcomeNotice())
+        compose.onNodeWithText("Ольга Иванова — завершена").assertIsDisplayed()
+
+        compose.onNodeWithContentDescription("Закрыть уведомление").performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf(SnackbarResult.Dismissed), results)
+        compose.onNodeWithText("Ольга Иванова — завершена").assertDoesNotExist()
+    }
+
+    @Test
+    fun theButtonStillDoesWhatItOffers() {
+        setUp()
+        show(outcomeNotice())
+
+        compose.onNodeWithText("Отменить").performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf(SnackbarResult.ActionPerformed), results)
+    }
+
+    @Test
+    fun aSwipeToEitherSideClosesANoticeWithoutDoingWhatItsButtonOffers() {
+        setUp()
+        show(outcomeNotice())
+        compose.onNodeWithText("Ольга Иванова — завершена").performTouchInput { swipeRight() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Ольга Иванова — завершена").assertDoesNotExist()
+
+        show(outcomeNotice("Анна Петрова"))
+        compose.onNodeWithText("Анна Петрова — завершена").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Анна Петрова — завершена").assertDoesNotExist()
+
+        assertEquals(listOf(SnackbarResult.Dismissed, SnackbarResult.Dismissed), results)
+    }
+
+    @Test
+    fun aShortSlowDragLeavesTheNoticeWhereItWas() {
+        setUp()
+        show(outcomeNotice())
+        val before = compose.onNodeWithText("Ольга Иванова — завершена").getUnclippedBoundsInRoot()
+
+        // Less than the 56 dp a swipe needs, and slowly, as a finger slips on the way to the button.
+        compose.onNodeWithText("Ольга Иванова — завершена").performTouchInput {
+            swipe(center, center + Offset(30.dp.toPx(), 0f), durationMillis = 1_000)
+        }
+        compose.waitForIdle()
+
+        assertTrue("the notice is still up", results.isEmpty())
+        assertEquals(before.left.value, compose.onNodeWithText("Ольга Иванова — завершена").getUnclippedBoundsInRoot().left.value, 0.5f)
+    }
+
+    @Test
+    fun aNoticeAfterOneSwipedAwayAppearsInPlace() {
+        setUp()
+        show(outcomeNotice())
+        val first = compose.onNodeWithText("Ольга Иванова — завершена").getUnclippedBoundsInRoot()
+        compose.onNodeWithText("Ольга Иванова — завершена").performTouchInput { swipeRight() }
+        compose.waitForIdle()
+
+        show(outcomeNotice("Анна Петрова"))
+
+        compose.onNodeWithText("Анна Петрова — завершена").assertIsDisplayed()
+        assertEquals(first.left.value, compose.onNodeWithText("Анна Петрова — завершена").getUnclippedBoundsInRoot().left.value, 0.5f)
+        assertEquals(listOf(SnackbarResult.Dismissed), results)
+    }
+
+    @Test
+    fun anErrorNoticeHasTheXToo() {
+        setUp()
+        show(errorNotice())
+
+        compose.onNodeWithContentDescription(closeLabel()).performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf(SnackbarResult.Dismissed), results)
+        compose.onNodeWithText(string(R.string.error_already_saved_as_before)).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "ru-w360dp-h800dp-420dpi")
+    fun onANarrowPhoneTheButtonAndTheXStayWholeBesideALongText() {
+        setUp()
+        show(outcomeNotice("Александра Константинопольская-Преображенская"))
+        val notice = compose.onNodeWithText("Александра Константинопольская-Преображенская — завершена").getUnclippedBoundsInRoot()
+        val button = compose.onNodeWithText("Отменить").getUnclippedBoundsInRoot()
+        val close = compose.onNodeWithContentDescription("Закрыть уведомление").getUnclippedBoundsInRoot()
+        val screen = compose.onRoot().getUnclippedBoundsInRoot()
+
+        // The text wraps beside them; the button and the X are side by side, inside the screen.
+        assertTrue("text before the button", notice.right <= button.left)
+        assertTrue("button before the X", button.right <= close.left)
+        assertTrue("the X inside the screen", close.right <= screen.right)
+        // Drawn 40 dp wide; a touch reaches it within 48 dp, the size Android asks of a control.
+        compose.onNodeWithContentDescription("Закрыть уведомление").assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
+        compose.onNodeWithText("Александра Константинопольская-Преображенская — завершена").assert(wraps)
+    }
+
+    @Test
+    @Config(qualifiers = "en-w411dp-h914dp-420dpi")
+    fun theXIsReadOutInEnglishToo() {
+        setUp()
+        show(errorNotice())
+
+        compose.onNodeWithContentDescription("Close notice").assertIsDisplayed()
+    }
+
+    @Test
+    fun aNoticeTimesOutAsBeforeWhenNothingIsDone() {
+        setUp()
+        show(outcomeNotice())
+        // A notice with a button stays 10 s.
+        compose.mainClock.advanceTimeBy(11_000)
+        compose.waitForIdle()
+
+        assertEquals(listOf(SnackbarResult.Dismissed), results)
+        assertNull(hostState.currentSnackbarData)
+    }
+
+    /** A text laid out on more than one line, none of it cut off. */
+    private val wraps = SemanticsMatcher("wraps onto lines of its own") { node ->
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        layouts.single().let { it.lineCount > 1 && !it.multiParagraph.didExceedMaxLines && !it.isLineEllipsized(it.lineCount - 1) }
+    }
+}

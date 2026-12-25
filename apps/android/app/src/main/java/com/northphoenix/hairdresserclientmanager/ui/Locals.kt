@@ -7,21 +7,32 @@ import android.net.Uri
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarVisuals
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxDefaults
+import androidx.compose.material3.SwipeToDismissBoxState
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.northphoenix.hairdresserclientmanager.R
 import com.northphoenix.hairdresserclientmanager.data.Appointment
 import com.northphoenix.hairdresserclientmanager.domain.TimeFormat
 import com.northphoenix.hairdresserclientmanager.state.Read
@@ -71,7 +82,8 @@ class NoticeVisuals(
     @StringRes val actionRes: Int? = null,
     override val actionLabel: String? = null,
 ) : SnackbarVisuals {
-    override val withDismissAction: Boolean = false
+    // Every notice can be closed before its time is up: it may cover what the Stylist wants to read or tap.
+    override val withDismissAction: Boolean = true
 
     // A notice with a button stays longer, so there is time to reach it.
     override val duration = if (isError || actionLabel != null) SnackbarDuration.Long else SnackbarDuration.Short
@@ -85,35 +97,56 @@ fun Context.noticeText(@StringRes @PluralsRes message: Int, args: List<Any>, qua
         else -> getString(message, *args.toTypedArray())
     }
 
-/** Every screen's Scaffold uses this so notices sit above that screen's own bottom bar. */
+/**
+ * Every screen's Scaffold uses this so notices sit above that screen's own bottom bar.
+ * A notice can be closed before its time is up, as it may cover text or buttons: by its X, or by swiping it
+ * off to either side. Closing a notice never does what its button offers (undo, «Записать»).
+ */
 @Composable
 fun HcmSnackbarHost(modifier: Modifier = Modifier) {
     SnackbarHost(LocalSnackbarHostState.current, modifier) { data ->
         val notice = data.visuals as? NoticeVisuals
         val isError = notice?.isError == true
         val action = notice?.actionRes
+        val swipeThreshold = SwipeToDismissBoxDefaults.positionalThreshold
+        // Its own for each notice, so the one that comes after a notice swiped away starts in place.
+        val swipe = remember(data) { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, swipeThreshold) }
 
-        Snackbar(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            shape = MaterialTheme.shapes.medium,
-            containerColor = if (isError) HcmColors.Danger else HcmColors.Ink,
-            contentColor = HcmColors.Surface,
-            action = action?.let {
-                {
-                    TextButton(onClick = data::performAction, colors = ButtonDefaults.textButtonColors(contentColor = HcmColors.Surface)) {
-                        Text(stringResource(it), style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-            },
+        SwipeToDismissBox(
+            state = swipe,
+            // Nothing behind a notice being swiped: the screen shows through.
+            backgroundContent = {},
+            onDismiss = { data.dismiss() },
         ) {
-            val text = when {
-                notice == null -> data.visuals.message
-                notice.quantity != null -> pluralStringResource(notice.messageRes, notice.quantity, *notice.args.toTypedArray())
-                notice.args.isEmpty() -> stringResource(notice.messageRes)
-                else -> stringResource(notice.messageRes, *notice.args.toTypedArray())
-            }
+            Snackbar(
+                // The margin is inside the swiped box, so a notice swiped off leaves no edge of it on the screen.
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                shape = MaterialTheme.shapes.medium,
+                containerColor = if (isError) HcmColors.Danger else HcmColors.Ink,
+                contentColor = HcmColors.Surface,
+                dismissActionContentColor = HcmColors.Surface,
+                action = action?.let {
+                    {
+                        TextButton(onClick = data::performAction, colors = ButtonDefaults.textButtonColors(contentColor = HcmColors.Surface)) {
+                            Text(stringResource(it), style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                },
+                dismissAction = {
+                    IconButton(onClick = data::dismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.notice_close), modifier = Modifier.size(20.dp))
+                    }
+                },
+            ) {
+                val text = when {
+                    notice == null -> data.visuals.message
+                    notice.quantity != null -> pluralStringResource(notice.messageRes, notice.quantity, *notice.args.toTypedArray())
+                    notice.args.isEmpty() -> stringResource(notice.messageRes)
+                    else -> stringResource(notice.messageRes, *notice.args.toTypedArray())
+                }
 
-            Text(text, style = MaterialTheme.typography.bodyMedium)
+                Text(text, style = MaterialTheme.typography.bodyMedium)
+            }
         }
     }
 }
