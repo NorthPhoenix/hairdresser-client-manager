@@ -302,6 +302,32 @@ class NoticeUiTest {
     }
 
     @Test
+    @Config(qualifiers = "ru-w360dp-h800dp-420dpi", fontScale = 2f)
+    fun atTheLargestTextOnANarrowPhoneTheButtonGoesUnderTheTextSoNoWordIsBroken() {
+        setUp()
+        show(outcomeNotice())
+        val text = compose.onNodeWithText("Ольга Иванова — завершена").getUnclippedBoundsInRoot()
+        val button = compose.onNodeWithText("Отменить").getUnclippedBoundsInRoot()
+        val close = compose.onNodeWithContentDescription("Закрыть уведомление").getUnclippedBoundsInRoot()
+
+        assertTrue("the button under the text", button.top >= text.bottom)
+        assertTrue("the X beside the button", button.right <= close.left && close.top < button.bottom)
+        compose.onNodeWithText("Ольга Иванова — завершена").assert(breaksOnlyBetweenWords)
+    }
+
+    @Test
+    @Config(qualifiers = "ru-w411dp-h914dp-420dpi", fontScale = 2f)
+    fun atTheLargestTextOnAWiderPhoneTheButtonStaysBesideTheText() {
+        setUp()
+        show(outcomeNotice())
+        val text = compose.onNodeWithText("Ольга Иванова — завершена").getUnclippedBoundsInRoot()
+        val button = compose.onNodeWithText("Отменить").getUnclippedBoundsInRoot()
+
+        assertTrue("the button beside the text", text.right <= button.left)
+        compose.onNodeWithText("Ольга Иванова — завершена").assert(breaksOnlyBetweenWords)
+    }
+
+    @Test
     @Config(qualifiers = "en-w411dp-h914dp-420dpi")
     fun theXIsReadOutInEnglishToo() {
         setUp()
@@ -320,6 +346,15 @@ class NoticeUiTest {
 
         assertEquals(listOf(SnackbarResult.Dismissed), results)
         assertNull(hostState.currentSnackbarData)
+    }
+
+    /** A text whose lines each end between words, none in the middle of one. */
+    private val breaksOnlyBetweenWords = SemanticsMatcher("breaks only between words") { node ->
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val layout = layouts.single()
+        val text = layout.layoutInput.text.text
+        (0 until layout.lineCount - 1).all { line -> text[layout.getLineEnd(line) - 1].isWhitespace() }
     }
 
     /** A text laid out on more than one line, none of it cut off. */

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.systemGestureExclusion
@@ -31,9 +32,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import com.northphoenix.hairdresserclientmanager.R
 import com.northphoenix.hairdresserclientmanager.data.Appointment
 import com.northphoenix.hairdresserclientmanager.domain.TimeFormat
@@ -42,6 +47,7 @@ import com.northphoenix.hairdresserclientmanager.ui.theme.HcmColors
 import java.time.YearMonth
 import java.time.ZoneId
 import java.util.Locale
+import kotlin.math.max
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
@@ -109,50 +115,86 @@ fun HcmSnackbarHost(modifier: Modifier = Modifier) {
     SnackbarHost(LocalSnackbarHostState.current, modifier) { data ->
         val notice = data.visuals as? NoticeVisuals
         val isError = notice?.isError == true
-        val action = notice?.actionRes
+        val actionLabel = notice?.actionRes?.let { stringResource(it) }
+        val text = when {
+            notice == null -> data.visuals.message
+            notice.quantity != null -> pluralStringResource(notice.messageRes, notice.quantity, *notice.args.toTypedArray())
+            notice.args.isEmpty() -> stringResource(notice.messageRes)
+            else -> stringResource(notice.messageRes, *notice.args.toTypedArray())
+        }
         val swipeThreshold = SwipeToDismissBoxDefaults.positionalThreshold
         // Its own for each notice, so the one that comes after a notice swiped away starts in place.
         val swipe = remember(data) { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, swipeThreshold) }
 
-        SwipeToDismissBox(
-            state = swipe,
-            // Nothing behind a notice being swiped: the screen shows through.
-            backgroundContent = {},
-            // The margin is outside what a swipe starts on, so a tap beside the notice still reaches the screen under it.
-            // A swipe that starts on the notice near the screen's edge is the notice's, not the system's Back.
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).systemGestureExclusion(),
-            onDismiss = { data.dismiss() },
-        ) {
-            Snackbar(
-                // Swiped off, a notice moves by its own width, which leaves its far end in the margin at the screen's edge
-                // while it fades: hidden at once instead.
-                modifier = Modifier.graphicsLayer { alpha = if (swipe.settledValue == SwipeToDismissBoxValue.Settled) 1f else 0f },
-                shape = MaterialTheme.shapes.medium,
-                containerColor = if (isError) HcmColors.Danger else HcmColors.Ink,
-                contentColor = HcmColors.Surface,
-                dismissActionContentColor = HcmColors.Surface,
-                action = action?.let {
-                    {
-                        TextButton(onClick = data::performAction, colors = ButtonDefaults.textButtonColors(contentColor = HcmColors.Surface)) {
-                            Text(stringResource(it), style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                },
-                dismissAction = {
-                    IconButton(onClick = data::dismiss) {
-                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.notice_close), modifier = Modifier.size(20.dp))
-                    }
-                },
-            ) {
-                val text = when {
-                    notice == null -> data.visuals.message
-                    notice.quantity != null -> pluralStringResource(notice.messageRes, notice.quantity, *notice.args.toTypedArray())
-                    notice.args.isEmpty() -> stringResource(notice.messageRes)
-                    else -> stringResource(notice.messageRes, *notice.args.toTypedArray())
-                }
+        BoxWithConstraints {
+            val buttonUnderText = actionLabel != null && !wordsFitBeside(text, actionLabel, maxWidth - NoticeMargin * 2)
 
-                Text(text, style = MaterialTheme.typography.bodyMedium)
+            SwipeToDismissBox(
+                state = swipe,
+                // Nothing behind a notice being swiped: the screen shows through.
+                backgroundContent = {},
+                // The margin is outside what a swipe starts on, so a tap beside the notice still reaches the screen under it.
+                // A swipe that starts on the notice near the screen's edge is the notice's, not the system's Back.
+                modifier = Modifier.padding(horizontal = NoticeMargin, vertical = 8.dp).systemGestureExclusion(),
+                onDismiss = { data.dismiss() },
+            ) {
+                Snackbar(
+                    // Swiped off, a notice moves by its own width, which leaves its far end in the margin at the screen's edge
+                    // while it fades: hidden at once instead.
+                    modifier = Modifier.graphicsLayer { alpha = if (swipe.settledValue == SwipeToDismissBoxValue.Settled) 1f else 0f },
+                    actionOnNewLine = buttonUnderText,
+                    shape = MaterialTheme.shapes.medium,
+                    containerColor = if (isError) HcmColors.Danger else HcmColors.Ink,
+                    contentColor = HcmColors.Surface,
+                    dismissActionContentColor = HcmColors.Surface,
+                    action = actionLabel?.let {
+                        {
+                            TextButton(onClick = data::performAction, colors = ButtonDefaults.textButtonColors(contentColor = HcmColors.Surface)) {
+                                Text(it, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    },
+                    dismissAction = {
+                        IconButton(onClick = data::dismiss) {
+                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.notice_close), modifier = Modifier.size(20.dp))
+                        }
+                    },
+                ) {
+                    Text(text, style = MaterialTheme.typography.bodyMedium)
+                }
             }
+        }
+    }
+}
+
+/** Between a notice and the screen's sides. */
+private val NoticeMargin = 16.dp
+
+/** Where a line of text can break: at a space, or after a hyphen (which stays on the line before). */
+private val LineBreaks = Regex("""[ \t\n]+|(?<=-)""")
+
+/**
+ * Whether each word of [text] fits on a line beside the notice's button ([actionLabel]) and its X, in a notice
+ * [width] wide. At the largest text sizes on a narrow phone it does not, and a word would be broken in the middle,
+ * so the button and the X go under the text instead.
+ */
+@Composable
+private fun wordsFitBeside(text: String, actionLabel: String, width: Dp): Boolean {
+    val measurer = rememberTextMeasurer()
+    val textStyle = MaterialTheme.typography.bodyMedium
+    val labelStyle = MaterialTheme.typography.labelLarge
+    val density = LocalDensity.current
+
+    return remember(measurer, text, actionLabel, width, textStyle, labelStyle, density) {
+        with(density) {
+            // The pieces a line can break between: after a space or a hyphen. A no-break space keeps «Иванова —» together.
+            val widestWord = text.split(LineBreaks).maxOf { measurer.measure(it, textStyle).size.width }
+            // Material's text button: its label with 12 dp on each side, at least 58 dp wide.
+            val button = max(measurer.measure(actionLabel, labelStyle).size.width + 24.dp.roundToPx(), 58.dp.roundToPx())
+            // Material's notice on one row, at most 600 dp wide: 16 dp, the text, then the button and the X, 48 dp.
+            val textWidth = min(width, 600.dp).roundToPx() - 16.dp.roundToPx() - button - 48.dp.roundToPx()
+
+            widestWord <= textWidth
         }
     }
 }
