@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -116,11 +117,14 @@ fun HcmSnackbarHost(modifier: Modifier = Modifier) {
             state = swipe,
             // Nothing behind a notice being swiped: the screen shows through.
             backgroundContent = {},
+            // The margin is outside what a swipe starts on, so a tap beside the notice still reaches the screen under it.
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             onDismiss = { data.dismiss() },
         ) {
             Snackbar(
-                // The margin is inside the swiped box, so a notice swiped off leaves no edge of it on the screen.
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                // Swiped off, a notice moves by its own width, which leaves its far end in the margin at the screen's edge
+                // while it fades: hidden at once instead.
+                modifier = Modifier.graphicsLayer { alpha = if (swipe.settledValue == SwipeToDismissBoxValue.Settled) 1f else 0f },
                 shape = MaterialTheme.shapes.medium,
                 containerColor = if (isError) HcmColors.Danger else HcmColors.Ink,
                 contentColor = HcmColors.Surface,

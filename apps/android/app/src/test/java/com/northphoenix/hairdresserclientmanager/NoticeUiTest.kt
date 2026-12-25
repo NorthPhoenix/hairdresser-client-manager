@@ -1,14 +1,12 @@
 package com.northphoenix.hairdresserclientmanager
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -18,6 +16,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -34,6 +33,8 @@ import com.northphoenix.hairdresserclientmanager.ui.HcmSnackbarHost
 import com.northphoenix.hairdresserclientmanager.ui.LocalSnackbarHostState
 import com.northphoenix.hairdresserclientmanager.ui.NoticeVisuals
 import com.northphoenix.hairdresserclientmanager.ui.theme.HcmTheme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -60,11 +61,13 @@ class NoticeUiTest {
 
     private val hostState = SnackbarHostState()
 
-    /** The notice on screen; a new one replaces it, as HcmApp shows the next notice. */
-    private var shown by mutableStateOf<NoticeVisuals?>(null)
+    private lateinit var scope: CoroutineScope
 
     /** How each notice ended, in order: closed (Dismissed) or its button tapped (ActionPerformed). */
     private val results = mutableListOf<SnackbarResult>()
+
+    /** Taps that reached the screen under the notices. */
+    private var screenTaps = 0
 
     /** The app's own text, in the test's language. */
     private fun string(id: Int, vararg args: Any): String = RuntimeEnvironment.getApplication().getString(id, *args)
@@ -85,23 +88,25 @@ class NoticeUiTest {
         isError = true,
     )
 
+    /** Shows [notice] as HcmApp does: it replaces whatever is showing instead of queueing behind it. */
     private fun show(notice: NoticeVisuals) {
-        shown = notice
+        compose.runOnIdle {
+            hostState.currentSnackbarData?.dismiss()
+            scope.launch { results += hostState.showSnackbar(notice) }
+        }
         compose.waitForIdle()
     }
 
     private fun setUp() {
         compose.setContent {
+            scope = rememberCoroutineScope()
             CompositionLocalProvider(LocalSnackbarHostState provides hostState) {
                 HcmTheme {
-                    // At the bottom, as a screen's Scaffold puts it.
-                    Box(Modifier.fillMaxSize()) { HcmSnackbarHost(Modifier.align(Alignment.BottomCenter)) }
-                }
-            }
-            val notice = shown
-            LaunchedEffect(notice) {
-                if (notice != null) {
-                    results += hostState.showSnackbar(notice)
+                    Box(Modifier.fillMaxSize()) {
+                        // A screen that counts the taps it gets, with the notices over it at the bottom, as a Scaffold puts them.
+                        Box(Modifier.fillMaxSize().clickable { screenTaps++ })
+                        HcmSnackbarHost(Modifier.align(Alignment.BottomCenter))
+                    }
                 }
             }
         }
@@ -147,6 +152,50 @@ class NoticeUiTest {
         compose.onNodeWithText("Анна Петрова — завершена").assertDoesNotExist()
 
         assertEquals(listOf(SnackbarResult.Dismissed, SnackbarResult.Dismissed), results)
+    }
+
+    @Test
+    fun aSwipeThatStartsOnTheButtonClosesTheNoticeWithoutDoingWhatTheButtonOffers() {
+        setUp()
+        show(outcomeNotice())
+
+        compose.onNodeWithText("Отменить").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+
+        assertEquals(listOf(SnackbarResult.Dismissed), results)
+    }
+
+    @Test
+    fun aTapBesideTheNoticeStillReachesTheScreenUnderIt() {
+        setUp()
+        show(outcomeNotice())
+        val notice = compose.onNodeWithText("Ольга Иванова — завершена").getUnclippedBoundsInRoot()
+
+        // In the 16 dp margin to the left of the notice, at the height of its text.
+        compose.onRoot().performTouchInput { click(Offset(8.dp.toPx(), ((notice.top + notice.bottom) / 2).toPx())) }
+        compose.waitForIdle()
+
+        assertEquals(1, screenTaps)
+        assertTrue("the notice is still up", results.isEmpty())
+    }
+
+    @Test
+    fun aNoticeThatComesWhileOneIsBeingDraggedAppearsInPlace() {
+        setUp()
+        show(outcomeNotice())
+        val first = compose.onNodeWithText("Ольга Иванова — завершена").getUnclippedBoundsInRoot()
+        compose.onNodeWithText("Ольга Иванова — завершена").performTouchInput {
+            down(center)
+            moveBy(Offset(30.dp.toPx(), 0f))
+        }
+
+        show(outcomeNotice("Анна Петрова"))
+        compose.onRoot().performTouchInput { up() }
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Анна Петрова — завершена").assertIsDisplayed()
+        assertEquals(first.left.value, compose.onNodeWithText("Анна Петрова — завершена").getUnclippedBoundsInRoot().left.value, 0.5f)
+        assertEquals(listOf(SnackbarResult.Dismissed), results)
     }
 
     @Test
