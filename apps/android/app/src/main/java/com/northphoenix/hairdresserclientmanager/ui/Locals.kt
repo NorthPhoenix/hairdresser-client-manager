@@ -170,8 +170,11 @@ fun HcmSnackbarHost(modifier: Modifier = Modifier) {
 /** Between a notice and the screen's sides. */
 private val NoticeMargin = 16.dp
 
-/** Where a line of text can break: at a space, or after a hyphen (which stays on the line before). */
-private val LineBreaks = Regex("""[ \t\n]+|(?<=-)""")
+/**
+ * Where a line of text can break: at a space, or after a hyphen (which stays on the line before) unless a digit
+ * follows it, as Android keeps a number such as «345-67-89» whole.
+ */
+private val LineBreaks = Regex("""[ \t\n]+|(?<=-)(?!\d)""")
 
 /**
  * Whether each word of [text] fits on a line beside the notice's button ([actionLabel]) and its X, in a notice
@@ -187,12 +190,12 @@ private fun wordsFitBeside(text: String, actionLabel: String, width: Dp): Boolea
 
     return remember(measurer, text, actionLabel, width, textStyle, labelStyle, density) {
         with(density) {
-            // The pieces a line can break between: after a space or a hyphen. A no-break space keeps «Иванова —» together.
+            // The pieces a line can break between.
             val widestWord = text.split(LineBreaks).maxOf { measurer.measure(it, textStyle).size.width }
             // Material's text button: its label with 12 dp on each side, at least 58 dp wide.
-            val button = max(measurer.measure(actionLabel, labelStyle).size.width + 24.dp.roundToPx(), 58.dp.roundToPx())
-            // Material's notice on one row, at most 600 dp wide: 16 dp, the text, then the button and the X, 48 dp.
-            val textWidth = min(width, 600.dp).roundToPx() - 16.dp.roundToPx() - button - 48.dp.roundToPx()
+            val button = max(measurer.measure(actionLabel, labelStyle).size.width + 12.dp.roundToPx() * 2, 58.dp.roundToPx())
+            // Material's notice on one row: 16 dp, then at most 600 dp for the text, the button and the X (48 dp).
+            val textWidth = min(width - 16.dp, 600.dp).roundToPx() - button - 48.dp.roundToPx()
 
             widestWord <= textWidth
         }

@@ -77,9 +77,9 @@ class NoticeUiTest {
     private fun string(id: Int, vararg args: Any): String = RuntimeEnvironment.getApplication().getString(id, *args)
 
     /** A Home outcome's notice, with «Отменить» as the app shows it after a chip. */
-    private fun outcomeNotice(name: String = "Ольга Иванова") = NoticeVisuals(
-        message = string(R.string.home_outcome_completed, name),
-        messageRes = R.string.home_outcome_completed,
+    private fun outcomeNotice(name: String = "Ольга Иванова", outcome: Int = R.string.home_outcome_completed) = NoticeVisuals(
+        message = string(outcome, name),
+        messageRes = outcome,
         isError = false,
         args = listOf(name),
         actionRes = R.string.notice_undo,
@@ -298,7 +298,7 @@ class NoticeUiTest {
         assertTrue("the X inside the screen", close.right <= screen.right)
         // Drawn 40 dp wide; a touch reaches it within 48 dp, the size Android asks of a control.
         compose.onNodeWithContentDescription("Закрыть уведомление").assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
-        compose.onNodeWithText("Александра Константинопольская-Преображенская — завершена").assert(wraps)
+        compose.onNodeWithText("Александра Константинопольская-Преображенская — завершена").assert(wraps).assert(breaksOnlyBetweenWords)
     }
 
     @Test
@@ -313,6 +313,20 @@ class NoticeUiTest {
         assertTrue("the button under the text", button.top >= text.bottom)
         assertTrue("the X beside the button", button.right <= close.left && close.top < button.bottom)
         compose.onNodeWithText("Ольга Иванова — завершена").assert(breaksOnlyBetweenWords)
+    }
+
+    @Test
+    @Config(qualifiers = "ru-w360dp-h800dp-420dpi", fontScale = 2f)
+    fun aClientNamedByTheirPhoneNumberKeepsTheNumberWholeAtTheLargestText() {
+        setUp()
+        // A contact imported without a name is named by its number.
+        show(outcomeNotice("+7 912 345-67-89", R.string.home_outcome_no_show))
+        val text = compose.onNodeWithText("+7 912 345-67-89 — неявка").getUnclippedBoundsInRoot()
+        val button = compose.onNodeWithText("Отменить").getUnclippedBoundsInRoot()
+
+        // Android does not break a number at its hyphens: «неявка» would fit beside the button, «345-67-89» does not.
+        assertTrue("the button under the text", button.top >= text.bottom)
+        compose.onNodeWithText("+7 912 345-67-89 — неявка").assert(breaksOnlyBetweenWords)
     }
 
     @Test
@@ -348,13 +362,13 @@ class NoticeUiTest {
         assertNull(hostState.currentSnackbarData)
     }
 
-    /** A text whose lines each end between words, none in the middle of one. */
+    /** A text whose lines each end between words (at a space, or after a hyphen), none in the middle of one. */
     private val breaksOnlyBetweenWords = SemanticsMatcher("breaks only between words") { node ->
         val layouts = mutableListOf<TextLayoutResult>()
         node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
         val layout = layouts.single()
         val text = layout.layoutInput.text.text
-        (0 until layout.lineCount - 1).all { line -> text[layout.getLineEnd(line) - 1].isWhitespace() }
+        (0 until layout.lineCount - 1).all { line -> text[layout.getLineEnd(line) - 1].let { it.isWhitespace() || it == '-' } }
     }
 
     /** A text laid out on more than one line, none of it cut off. */
