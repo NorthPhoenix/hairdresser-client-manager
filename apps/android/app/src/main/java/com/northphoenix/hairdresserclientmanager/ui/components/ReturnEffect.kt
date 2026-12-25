@@ -27,6 +27,9 @@ private class AwayMark : ViewModel() {
  * Battery Saver), the font or display size, bold text, the wallpaper's colours, a keyboard. Made
  * while the app is out of view, the new screen is built at the return, so the mark that the app was
  * away is kept in a view model of the activity, which outlives that, and not in the screen.
+ *
+ * The mark is the activity's, so use this once in it and outside a NavHost: a destination has a
+ * lifecycle and view models of its own, and leaving it for another screen would count as being away.
  */
 @Composable
 fun ReturnEffect(onReturn: () -> Unit) {
@@ -35,7 +38,9 @@ fun ReturnEffect(onReturn: () -> Unit) {
     val currentOnReturn by rememberUpdatedState(onReturn)
 
     // Also when this comes into a composition that is already in view, as it does at a return
-    // to a screen Android built again, and after signing in (which does not set the mark).
+    // to a screen Android built again. Signing in finds no mark, except when the session ended
+    // while the app was away and Android built the screen again at the return: the screen then
+    // shown is the sign-in, and one more reload follows the sign-in's own.
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
         if (mark.away) {
             mark.away = false
