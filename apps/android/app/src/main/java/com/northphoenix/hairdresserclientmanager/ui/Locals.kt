@@ -8,6 +8,7 @@ import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.ButtonDefaults
@@ -118,7 +119,8 @@ fun HcmSnackbarHost(modifier: Modifier = Modifier) {
             // Nothing behind a notice being swiped: the screen shows through.
             backgroundContent = {},
             // The margin is outside what a swipe starts on, so a tap beside the notice still reaches the screen under it.
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            // A swipe that starts on the notice near the screen's edge is the notice's, not the system's Back.
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).systemGestureExclusion(),
             onDismiss = { data.dismiss() },
         ) {
             Snackbar(

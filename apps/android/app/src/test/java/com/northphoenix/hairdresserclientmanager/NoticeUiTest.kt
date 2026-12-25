@@ -1,5 +1,6 @@
 package com.northphoenix.hairdresserclientmanager
 
+import android.view.View
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,6 +11,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -63,6 +65,8 @@ class NoticeUiTest {
 
     private lateinit var scope: CoroutineScope
 
+    private lateinit var view: View
+
     /** How each notice ended, in order: closed (Dismissed) or its button tapped (ActionPerformed). */
     private val results = mutableListOf<SnackbarResult>()
 
@@ -100,6 +104,7 @@ class NoticeUiTest {
     private fun setUp() {
         compose.setContent {
             scope = rememberCoroutineScope()
+            view = LocalView.current
             CompositionLocalProvider(LocalSnackbarHostState provides hostState) {
                 HcmTheme {
                     Box(Modifier.fillMaxSize()) {
@@ -199,12 +204,48 @@ class NoticeUiTest {
     }
 
     @Test
+    fun aSwipeThatStartsOnTheNoticeNearTheScreensEdgeIsNotTakenForBack() {
+        setUp()
+        show(outcomeNotice())
+        val notice = compose.onNodeWithText("Ольга Иванова — завершена").getUnclippedBoundsInRoot()
+        val density = view.resources.displayMetrics.density
+
+        // Android leaves the swipes that start in these to the app, also inside its Back strips at the screen's edges.
+        val excluded = compose.runOnIdle { view.systemGestureExclusionRects }
+        val textMiddle = ((notice.top + notice.bottom) / 2).value * density
+        assertTrue(
+            "the notice, from margin to margin, kept from Back: $excluded",
+            excluded.any { it.left <= 16 * density + 1 && it.right >= view.width - 16 * density - 1 && it.top < textMiddle && it.bottom > textMiddle },
+        )
+    }
+
+    @Test
+    fun aNoticeThatRunsOutOfTimeWhileHeldGoesAndTheNextOneAppearsInPlace() {
+        setUp()
+        show(outcomeNotice())
+        val first = compose.onNodeWithText("Ольга Иванова — завершена").getUnclippedBoundsInRoot()
+        compose.onNodeWithText("Ольга Иванова — завершена").performTouchInput {
+            down(center)
+            moveBy(Offset(30.dp.toPx(), 0f))
+        }
+
+        // A notice with a button stays 10 s, also while a finger holds it.
+        compose.mainClock.advanceTimeBy(11_000)
+        compose.onRoot().performTouchInput { up() }
+        compose.waitForIdle()
+        assertEquals(listOf(SnackbarResult.Dismissed), results)
+
+        show(outcomeNotice("Анна Петрова"))
+        assertEquals(first.left.value, compose.onNodeWithText("Анна Петрова — завершена").getUnclippedBoundsInRoot().left.value, 0.5f)
+    }
+
+    @Test
     fun aShortSlowDragLeavesTheNoticeWhereItWas() {
         setUp()
         show(outcomeNotice())
         val before = compose.onNodeWithText("Ольга Иванова — завершена").getUnclippedBoundsInRoot()
 
-        // Less than the 56 dp a swipe needs, and slowly, as a finger slips on the way to the button.
+        // Less than the 56 dp a slow swipe needs. A quick flick past Android's touch slop closes it, as Android's own notices do.
         compose.onNodeWithText("Ольга Иванова — завершена").performTouchInput {
             swipe(center, center + Offset(30.dp.toPx(), 0f), durationMillis = 1_000)
         }
