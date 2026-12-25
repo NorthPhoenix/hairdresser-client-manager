@@ -362,13 +362,19 @@ class NoticeUiTest {
         assertNull(hostState.currentSnackbarData)
     }
 
-    /** A text whose lines each end between words (at a space, or after a hyphen), none in the middle of one. */
+    /**
+     * A text whose lines each end between words (at a space, or after a hyphen that no digit follows, as Android
+     * keeps «345-67-89» whole), none in the middle of one.
+     */
     private val breaksOnlyBetweenWords = SemanticsMatcher("breaks only between words") { node ->
         val layouts = mutableListOf<TextLayoutResult>()
         node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
         val layout = layouts.single()
         val text = layout.layoutInput.text.text
-        (0 until layout.lineCount - 1).all { line -> text[layout.getLineEnd(line) - 1].let { it.isWhitespace() || it == '-' } }
+        (0 until layout.lineCount - 1).all { line ->
+            val end = layout.getLineEnd(line)
+            text[end - 1].isWhitespace() || (text[end - 1] == '-' && text.getOrNull(end)?.isDigit() != true)
+        }
     }
 
     /** A text laid out on more than one line, none of it cut off. */

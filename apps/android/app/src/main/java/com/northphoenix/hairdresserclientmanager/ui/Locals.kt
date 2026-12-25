@@ -139,8 +139,8 @@ fun HcmSnackbarHost(modifier: Modifier = Modifier) {
                 onDismiss = { data.dismiss() },
             ) {
                 Snackbar(
-                    // Swiped off, a notice moves by its own width, which leaves its far end in the margin at the screen's edge
-                    // while it fades: hidden at once instead.
+                    // Swiped off, a notice moves by its own width, which on a phone leaves its far end in the margin at the
+                    // screen's edge while it fades: hidden at once instead.
                     modifier = Modifier.graphicsLayer { alpha = if (swipe.settledValue == SwipeToDismissBoxValue.Settled) 1f else 0f },
                     actionOnNewLine = buttonUnderText,
                     shape = MaterialTheme.shapes.medium,
@@ -183,7 +183,8 @@ private val LineBreaks = Regex("""[ \t\n]+|(?<=-)(?!\d)""")
  */
 @Composable
 private fun wordsFitBeside(text: String, actionLabel: String, width: Dp): Boolean {
-    val measurer = rememberTextMeasurer()
+    // Measured once per notice (the result is remembered), so the measurer keeps no layouts of its own.
+    val measurer = rememberTextMeasurer(cacheSize = 0)
     val textStyle = MaterialTheme.typography.bodyMedium
     val labelStyle = MaterialTheme.typography.labelLarge
     val density = LocalDensity.current
