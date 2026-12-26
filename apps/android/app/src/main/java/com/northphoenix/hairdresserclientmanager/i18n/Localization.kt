@@ -16,6 +16,7 @@ import com.northphoenix.hairdresserclientmanager.data.Language
 import com.northphoenix.hairdresserclientmanager.data.LocationType
 import com.northphoenix.hairdresserclientmanager.data.PhotoCategory
 import com.northphoenix.hairdresserclientmanager.data.ShareChoice
+import com.northphoenix.hairdresserclientmanager.domain.ClientReminder
 import java.util.Locale
 
 // UI copy lives in res/values/strings.xml (English) and res/values-ru/strings.xml (Russian).
@@ -175,11 +176,13 @@ val Language.label: Int
     get() = if (this == Language.RU) R.string.language_russian else R.string.language_english
 
 /**
- * The Client Reminder text to fill in. It gives the address when the Appointment has one; without
- * one it names the kind of place in a sentence of its own, where "Address: In salon" would not read.
+ * The Client Reminder text to fill in. It gives the address when the Appointment has one, but not
+ * the Client's own address for a visit at their home; without one it names the kind of place in a
+ * sentence of its own, where "Address: In salon" would not read.
  */
 @StringRes
 fun clientReminderTemplate(appointment: Appointment): Int = when {
+    ClientReminder.isAtRecipientsHome(appointment) -> R.string.client_reminder_message_at_home
     appointment.locationAddress.isNotBlank() -> R.string.client_reminder_message
     appointment.locationType == LocationType.AT_HOME -> R.string.client_reminder_message_at_home
     else -> R.string.client_reminder_message_in_salon
