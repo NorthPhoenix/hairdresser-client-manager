@@ -133,6 +133,10 @@ Profile Share pages and Share Images name the Stylist with the first and last na
 
 UploadThing and Stylist Reminder push notification credentials are optional provider setup points; Calendar Integration needs none (ADR 0003). Until those providers are configured, core Client, Appointment, Service, Color Formula, Contact Import, Profile Share, Share Image, and Client Reminder SMS compose flows should remain usable, while provider-specific controls should show clear setup or unavailable behavior.
 
+## Dependency versions
+
+Each `package.json` names a range of versions (`"next": "^16.5.3"`) or one exact version, never `latest`, and the versions installed are the ones in `pnpm-lock.yaml`: Vercel installs with `pnpm install --frozen-lockfile`. `pnpm -r update` (at the root; without `-r` it updates only the root `package.json`) moves each dependency within its range (for `^16.5.3`, to any later 16.x), which is how security fixes come in. `uploadthing` is named exactly in `apps/web/package.json`, because the Android app's upload client sends that version with each upload (`CLIENT_VERSION` in `data/UploadThingClient.kt`): the two move together, by hand. So do the exact versions in `apps/dev-backend/package.json` (`@trpc/server`, `uploadthing` and `zod` among them), which serves the same API router locally and follows the versions of the web app and the API. Moving to a new major (`pnpm -r update --latest <name>`, or a new range written by hand) is a change of its own, in its own pull request: a new major of `@trpc/server` can change the HTTP protocol that the installed Android apps speak with their own client (`apps/android`, `data/TrpcClient.kt`), and the API has to stay compatible with them; a new major of Next.js, React, Clerk or Prisma changes how the server is built, checks the app's sign-in or reaches the database.
+
 ## Verification
 
 After dependencies are installed, run the durable verification commands:
