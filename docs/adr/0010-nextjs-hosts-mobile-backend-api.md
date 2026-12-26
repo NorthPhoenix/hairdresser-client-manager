@@ -1,6 +1,6 @@
 # Next.js hosts the tRPC backend API
 
-In v1, the Next.js app hosts both public Profile Share pages and the authenticated tRPC backend API for the Expo mobile app. The web browser UI remains limited to Profile Shares, while mobile management workflows call tRPC procedures that map Clerk Stylist identity to database records instead of importing Prisma into the mobile app or introducing a separate backend service.
+In v1, the Next.js app hosts both public Profile Share pages and the authenticated tRPC backend API for the Expo mobile app. (Since ADR 0020 one procedure, `app.wake`, answers without a sign-in; it reads and writes nothing.) The web browser UI remains limited to Profile Shares, while mobile management workflows call tRPC procedures that map Clerk Stylist identity to database records instead of importing Prisma into the mobile app or introducing a separate backend service.
 
 The tRPC router lives in a shared API package so Expo can consume router types for end-to-end type safety while Next.js remains the only production runtime that executes backend procedures. The `t3-oss/create-t3-turbo` repository is the reference implementation pattern for using tRPC across Next.js and Expo in a Turborepo.
 
