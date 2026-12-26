@@ -4,11 +4,14 @@ import androidx.compose.ui.unit.dp
 import com.northphoenix.hairdresserclientmanager.ui.components.oneLineScale
 import com.northphoenix.hairdresserclientmanager.ui.components.segmentLabelWidth
 import com.northphoenix.hairdresserclientmanager.ui.components.sideBySideWidth
+import com.northphoenix.hairdresserclientmanager.ui.components.tagIconFits
+import com.northphoenix.hairdresserclientmanager.ui.components.tagIconSize
 import com.northphoenix.hairdresserclientmanager.ui.screens.dayLabelWidth
 import com.northphoenix.hairdresserclientmanager.ui.screens.photoTagWidth
 import com.northphoenix.hairdresserclientmanager.ui.screens.tabLabelWidth
 import com.northphoenix.hairdresserclientmanager.ui.screens.weekStripExtraWidth
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -42,6 +45,25 @@ class LayoutTest {
         assertEquals(0.6f, oneLineScale(width = 1000, available = 233f, least = 0.6f))
         assertEquals(0.6f, oneLineScale(width = 1000, available = -20f, least = 0.6f))
         assertEquals(1f, oneLineScale(width = 1000, available = 233f, least = 1.4f))
+    }
+
+    // --- the icon of a tag (the status chips) ---
+
+    @Test
+    fun `a tag's icon is a little larger than its letters and grows with them up to 18 dp`() {
+        // The tags' text is 11 sp: at the usual font size, and at 1.2 and 2 times it.
+        assertEquals(14.85f, tagIconSize(11.dp).value, 0.0001f)
+        assertEquals(17.82f, tagIconSize(13.2.dp).value, 0.0001f)
+        assertEquals(18f, tagIconSize(22.dp).value, 0.0001f)
+    }
+
+    @Test
+    fun `a tag keeps its icon only while all of its text fits beside it`() {
+        // «Запланирована» at 2 times the font size on the QA device: icon 47 px, gap 11 px, label 504 px.
+        assertTrue(tagIconFits(iconWidth = 47, gap = 11, textWidth = 504, maxWidth = 562))
+        assertFalse(tagIconFits(iconWidth = 47, gap = 11, textWidth = 504, maxWidth = 561))
+        // Measured for its natural width, with no limit, it has its icon.
+        assertTrue(tagIconFits(iconWidth = 47, gap = 11, textWidth = 504, maxWidth = Int.MAX_VALUE))
     }
 
     // --- the labels of the bottom tabs ---

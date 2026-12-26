@@ -39,7 +39,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.EventBusy
+import androidx.compose.material.icons.rounded.PersonOff
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -970,12 +974,26 @@ private fun Modifier.dashedOutline(color: Color, corner: Dp?): Modifier =
         )
     }
 
+/**
+ * A status where Appointments are listed (Home's and the Calendar's cards, the Client Profile
+ * history) and at the top of the Appointment screen: its name in its colours, after the icon the
+ * «Статус» card shows it with, so a status looks the same on every screen.
+ */
 @Composable
 fun StatusChip(status: AppointmentStatus, modifier: Modifier = Modifier) {
     val colors = status.colors()
 
-    Tag(stringResource(status.label), modifier, content = colors.content, container = colors.container, dot = true)
+    Tag(stringResource(status.label), modifier, content = colors.content, container = colors.container, icon = status.icon)
 }
+
+/** The icon of a status: in the «Статус» card of the Appointment screen, its menu, and every [StatusChip]. */
+val AppointmentStatus.icon: ImageVector
+    get() = when (this) {
+        AppointmentStatus.SCHEDULED -> Icons.Rounded.Schedule
+        AppointmentStatus.COMPLETED -> Icons.Rounded.CheckCircle
+        AppointmentStatus.NO_SHOW -> Icons.Rounded.PersonOff
+        AppointmentStatus.CANCELED -> Icons.Rounded.EventBusy
+    }
 
 @Composable
 fun Tag(
@@ -983,27 +1001,89 @@ fun Tag(
     modifier: Modifier = Modifier,
     content: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     container: Color = MaterialTheme.colorScheme.surfaceVariant,
-    dot: Boolean = false,
+    // Before the text, in its colour and a little larger than its letters ([tagIconSize]). It gives
+    // way to the text: where the two do not fit side by side, the tag shows the text alone.
+    icon: ImageVector? = null,
     style: TextStyle = tagTextStyle,
 ) {
-    Row(
-        modifier.clip(CircleShape).background(container).padding(horizontal = TagPadding, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        if (dot) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(content))
+    // Where even the text alone does not fit, it ends in an ellipsis, so the cut shows (it was cut off without a sign).
+    val label = @Composable { Text(text, style = style, color = content, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+
+    if (icon == null) {
+        Row(
+            modifier.clip(CircleShape).background(container).padding(horizontal = TagPadding, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            label()
         }
-        Text(text, style = style, color = content, maxLines = 1)
+        return
+    }
+
+    // A size in sp, as the tags' text has; another counts as Compose's default text size.
+    val iconSize = tagIconSize(with(LocalDensity.current) { (style.fontSize.takeIf { it.isSp } ?: 14.sp).toDp() })
+
+    Layout(
+        content = {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(iconSize), tint = content)
+            label()
+        },
+        // The icon brings the start edge 2 dp closer, as on Material's chips; without it the text keeps its usual padding.
+        modifier = modifier.clip(CircleShape).background(container).padding(start = TagPadding - 2.dp, end = TagPadding, top = 5.dp, bottom = 5.dp),
+    ) { measurables, constraints ->
+        val (iconMeasurable, textMeasurable) = measurables
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val gap = TagIconGap.roundToPx()
+        // By the icon's size, not by the width it is measured at: in the measure that asks a card's
+        // height (`IntrinsicSize.Min`) that is the whole width, and the icon would count as not fitting.
+        val iconWidth = iconSize.roundToPx()
+        val withIcon = tagIconFits(iconWidth, gap, textMeasurable.maxIntrinsicWidth(loose.maxHeight), loose.maxWidth)
+        val iconPlaceable = iconMeasurable.measure(loose)
+        val textStart = if (withIcon) iconWidth + gap else 2.dp.roundToPx()
+        val textPlaceable = textMeasurable.measure(
+            if (loose.hasBoundedWidth) loose.copy(maxWidth = (loose.maxWidth - textStart).coerceAtLeast(0)) else loose,
+        )
+        val width = (textStart + textPlaceable.width).coerceIn(constraints.minWidth, constraints.maxWidth)
+        val height = (if (withIcon) maxOf(iconPlaceable.height, textPlaceable.height) else textPlaceable.height)
+            .coerceIn(constraints.minHeight, constraints.maxHeight)
+
+        layout(width, height) {
+            if (withIcon) {
+                iconPlaceable.placeRelative(0, (height - iconPlaceable.height) / 2)
+            }
+            textPlaceable.placeRelative(textStart, (height - textPlaceable.height) / 2)
+        }
     }
 }
+
+/**
+ * The size of a [Tag]'s icon beside text of [fontSize]: 1.35 times it, so it grows with the font
+ * size, up to [TagIconLargest].
+ */
+internal fun tagIconSize(fontSize: Dp): Dp = minOf(fontSize * 1.35f, TagIconLargest)
+
+/**
+ * Whether a [Tag]'s icon, [iconWidth] wide, goes before its text: only when all of the text,
+ * [textWidth] wide, fits beside it in [maxWidth], with [gap] between them. A status chip at the
+ * largest font size, a 12-hour time beside it or a narrow phone keeps its whole label instead.
+ */
+internal fun tagIconFits(iconWidth: Int, gap: Int, textWidth: Int, maxWidth: Int): Boolean =
+    iconWidth.toLong() + gap + textWidth <= maxWidth
 
 /** The text of a [Tag]. A tag in a narrow place is given this fitted to the place (`fittedTextStyle`). */
 val tagTextStyle: TextStyle
     @Composable get() = MaterialTheme.typography.labelSmall.copy(letterSpacing = MaterialTheme.typography.labelMedium.letterSpacing)
 
-/** What a [Tag] keeps clear at both sides of its text. */
+/** What a [Tag] keeps clear at both sides of its text (2 dp less before an icon). */
 internal val TagPadding = 10.dp
+
+/**
+ * The largest a [Tag]'s icon grows, reached at about 1.2 times the usual font size: on a card a
+ * status chip has little room beside its label at the largest font sizes.
+ */
+private val TagIconLargest = 18.dp
+
+/** Between a [Tag]'s icon and its text. */
+private val TagIconGap = 4.dp
 
 private val avatarPalette = listOf(
     Color(0xFFF3E0D6) to Color(0xFF7D2F1B),
