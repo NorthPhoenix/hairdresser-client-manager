@@ -220,6 +220,158 @@ describe("the wide event of the appointment router", () => {
     });
   });
 
+  describe("how far from its start an Appointment is when it is booked or given a status", () => {
+    // 16:01:03 in Chicago.
+    const now = new Date("2026-12-19T22:01:03.000Z");
+
+    beforeEach(() => {
+      vi.useFakeTimers({ now, toFake: ["Date"] });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    function creating(timezone = stylist.timezone) {
+      return callerFor({
+        stylist: {
+          findUnique: vi.fn().mockResolvedValue({ ...stylist, timezone }),
+          findUniqueOrThrow: vi.fn().mockResolvedValue({ ...stylist, timezone })
+        },
+        client: { findFirst: vi.fn().mockResolvedValue(appointmentRow.primaryClient) },
+        appointment: {
+          findMany: vi.fn().mockResolvedValue([]),
+          create: vi.fn().mockResolvedValue({ ...appointmentRow, note: "" })
+        }
+      });
+    }
+
+    async function created(start: string, timezone?: string) {
+      telemetry.lines.length = 0;
+
+      const event = await eventOf(() => creating(timezone).appointment.create({ primaryClientId: "client_1", startsAt: start }));
+
+      // The fields are written before the create; it went through, too.
+      expect(event).toMatchObject({ outcome: "success", "appointment.id": "appointment_1" });
+      return event;
+    }
+
+    it("tells a new Appointment at the next full hour, the start Appointment Creation opens with for today", async () => {
+      // 17:00, the next full hour: a visit written down at 16:01 and left at the form's start.
+      expect(await created("2026-12-19T23:00:00.000Z")).toMatchObject({
+        "appointment.starts_in_minutes": 59,
+        "appointment.starts_in_days": 0,
+        "appointment.start_local_hour": 17,
+        "appointment.starts_at_next_full_hour": true
+      });
+      // 16:30 is within the hour but not on it; 18:00 is on the hour but the one after.
+      expect(await created("2026-12-19T22:30:00.000Z")).toMatchObject({
+        "appointment.starts_in_minutes": 29,
+        "appointment.starts_at_next_full_hour": false
+      });
+      expect(await created("2026-12-20T00:00:00.000Z")).toMatchObject({
+        "appointment.starts_in_minutes": 119,
+        "appointment.starts_at_next_full_hour": false
+      });
+      // 15:00, written down afterwards with the time it had.
+      expect(await created("2026-12-19T21:00:00.000Z")).toMatchObject({
+        "appointment.starts_in_minutes": -61,
+        "appointment.starts_at_next_full_hour": false
+      });
+      // 17:00 and a few seconds is not a start the form offers.
+      expect(await created("2026-12-19T23:00:30.000Z")).toMatchObject({ "appointment.starts_at_next_full_hour": false });
+    });
+
+    it("has them on a refused create too, and leaves the hour out for a timezone it cannot read", async () => {
+      telemetry.lines.length = 0;
+
+      expect(
+        await eventOf(() =>
+          creating().appointment.create({ primaryClientId: "client_1", startsAt: "2026-12-19T23:00:00.000Z", endsAt: "2026-12-19T22:30:00.000Z" })
+        )
+      ).toMatchObject({
+        outcome: "refused",
+        "error.reason": "end_not_after_start",
+        "appointment.starts_in_minutes": 59,
+        "appointment.starts_at_next_full_hour": true
+      });
+
+      telemetry.lines.length = 0;
+
+      const unreadable = await eventOf(() => creating("Not/A_Zone").appointment.create({ primaryClientId: "client_1", startsAt: "2026-12-19T23:00:00.000Z" }));
+
+      expect(unreadable).toMatchObject({ "appointment.starts_in_minutes": 59 });
+      expect(unreadable).not.toHaveProperty("appointment.starts_at_next_full_hour");
+    });
+
+    it("counts the hour ahead from exactly on the hour, and not a start that is now", async () => {
+      vi.setSystemTime(new Date("2026-12-19T22:00:00.000Z"));
+
+      // At 16:00:00 the form opens at 17:00, a full hour ahead.
+      expect(await created("2026-12-19T23:00:00.000Z")).toMatchObject({
+        "appointment.starts_in_minutes": 60,
+        "appointment.starts_at_next_full_hour": true
+      });
+      expect(await created("2026-12-19T22:00:00.000Z")).toMatchObject({
+        "appointment.starts_in_minutes": 0,
+        "appointment.starts_at_next_full_hour": false
+      });
+    });
+
+    it("finds the next full hour in the Stylist's timezone, also where it is not the hour in UTC", async () => {
+      // 03:31:03 in Kolkata (UTC+5:30): the next full hour there is 04:00, at 22:30 UTC.
+      expect(await created("2026-12-19T22:30:00.000Z", "Asia/Kolkata")).toMatchObject({ "appointment.starts_at_next_full_hour": true });
+      expect(await created("2026-12-19T23:00:00.000Z", "Asia/Kolkata")).toMatchObject({ "appointment.starts_at_next_full_hour": false });
+    });
+
+    it("tells how long before or after its start a status was set, and nothing for a save that keeps the status", async () => {
+      // A visit booked for 17:00 and completed at 16:01:03.
+      const appointment = { ...appointmentRow, startsAt: new Date("2026-12-19T23:00:00.000Z") };
+      const saving = (saved: Record<string, unknown>) =>
+        callerFor({
+          appointment: {
+            findFirst: vi.fn().mockResolvedValue(appointment),
+            update: vi.fn().mockResolvedValue({ ...appointment, ...saved })
+          }
+        });
+
+      expect(
+        await eventOf(() => saving({ status: "completed" }).appointment.update({ id: "appointment_1", status: "completed" }))
+      ).toMatchObject({
+        outcome: "success",
+        "appointment.changed_fields": ["status"],
+        "appointment.starts_in_minutes": 59
+      });
+      // The form's start matters for a new Appointment only.
+      expect(telemetry.events()[0]).not.toHaveProperty("appointment.starts_at_next_full_hour");
+
+      telemetry.lines.length = 0;
+
+      const tipOnly = await eventOf(() => saving({ tipCents: 1000 }).appointment.update({ id: "appointment_1", tipCents: 1000, status: "scheduled" }));
+
+      expect(tipOnly).toMatchObject({ "appointment.changed_fields": ["tip"] });
+      expect(tipOnly).not.toHaveProperty("appointment.starts_in_minutes");
+      expect(tipOnly).not.toHaveProperty("appointment.starts_at_next_full_hour");
+
+      telemetry.lines.length = 0;
+
+      // Moved to 15:00 in the same save: counted from the new start.
+      expect(
+        await eventOf(() =>
+          saving({ status: "completed", startsAt: new Date("2026-12-19T21:00:00.000Z") }).appointment.update({
+            id: "appointment_1",
+            status: "completed",
+            startsAt: "2026-12-19T21:00:00.000Z"
+          })
+        )
+      ).toMatchObject({
+        "appointment.changed_fields": ["status", "starts_at"],
+        "appointment.starts_in_minutes": -61,
+        "appointment.start_local_hour": 15
+      });
+    });
+  });
+
   it("tells an edit that switched a Service to another item of the menu, and from which", async () => {
     const service = { ...appointmentRow.services[0], appointment: { services: appointmentRow.services } };
     const caller = callerFor({

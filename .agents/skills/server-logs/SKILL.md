@@ -35,6 +35,7 @@ hcm-logs search outcome=error --since 7d              # rows matching filters, n
 hcm-logs search trpc.procedure=clientProfile.save 'duration_ms>500' --fields duration_ms,db.query_count
 hcm-logs search 'error.reason?' --since 30d           # rows that have the field at all
 hcm-logs search SSL warning                           # plain words: full-text search over messages and errors
+hcm-logs search 'app.crash.kind?' --since 7d          # crashes and freezes the Android app sent (see below)
 hcm-logs stats --by trpc.procedure --since 30d        # count, errors, refusals, p50/p95/max/avg
 hcm-logs stats event=hcm.request --by instance.cold_start --metric db.query_ms
 hcm-logs requests httpStatus=404 --since 7d          # Vercel's request records
@@ -65,6 +66,10 @@ VERCEL_TOKEN="$(cat ~/.config/hcm/vercel-logs-token)" ~/.local/share/pnpm/vercel
 - Run it from outside the repository (`cd /tmp`) so the CLI does not pick up a linked project, and never print or log the token.
 
 If Vercel answers `forbidden` or `permission_denied`, the token has expired or been revoked: tell the maintainer, who makes a new team-scoped token at vercel.com/account/tokens for that file.
+
+## The app's own crashes and freezes
+
+The Android app sends what went wrong on the phone (an exception nothing caught, an "App isn't responding" freeze, a native crash) to `app.reportCrash` on its next start, once someone is signed in. Each is one event with `app.crash.*` fields (kind, when, version, exception classes, the top frames); nothing else records them, so look for them with the failures. The frames of a release build are obfuscated: docs/releasing.md ("Reading a crash report") turns them back with the release's R8 mapping. The first start of that version also sends what Android still remembers from before it (a crash then without its exception and frames).
 
 ## Before concluding that something did not happen
 

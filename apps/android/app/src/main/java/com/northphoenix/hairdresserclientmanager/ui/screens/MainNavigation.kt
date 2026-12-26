@@ -49,7 +49,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -66,6 +65,7 @@ import com.northphoenix.hairdresserclientmanager.domain.ImportedContact
 import com.northphoenix.hairdresserclientmanager.state.AppViewModel
 import com.northphoenix.hairdresserclientmanager.ui.HcmSnackbarHost
 import com.northphoenix.hairdresserclientmanager.ui.components.Hairline
+import com.northphoenix.hairdresserclientmanager.ui.components.ReturnEffect
 import com.northphoenix.hairdresserclientmanager.ui.components.fittedTextStyle
 import com.northphoenix.hairdresserclientmanager.ui.theme.HcmColors
 import java.time.LocalDate
@@ -158,18 +158,11 @@ private enum class MainTab(@StringRes val label: Int, val icon: ImageVector) {
 @Composable
 fun MainNavigation(viewModel: AppViewModel) {
     val navController = rememberNavController()
-    // Set while the app is out of view, so that only a return reloads, not the first start.
-    var away by remember { mutableStateOf(false) }
 
     // Back in front: the lists may have been changed elsewhere meanwhile. A screen that shows one
     // item (an Appointment, a Client's history) asks for it again itself when it comes into view.
-    LifecycleStartEffect(viewModel) {
-        if (away) {
-            viewModel.refreshOnReturn()
-        }
-        away = false
-        onStopOrDispose { away = true }
-    }
+    // Also when Android built the screen again for a settings change made meanwhile (the dark theme at sunset).
+    ReturnEffect { viewModel.refreshOnReturn() }
 
     // In view: the Stylist's day can end, at midnight in the Stylist's timezone. A new timezone has another midnight to wait for.
     // The clock is looked at before the first wait too: Android may have built the screen again, around lists that are of yesterday.

@@ -2,9 +2,10 @@ package com.northphoenix.hairdresserclientmanager.domain
 
 /**
  * The longest text the server takes for each kind of field (`textLimits` in
- * packages/api/src/input.ts), counted as the server counts it: in UTF-16 code units, which is a
- * String's length. The server refuses a longer text and never cuts it, so a field with a limit
- * does not take more than the limit holds.
+ * packages/api/src/input.ts), counted in UTF-16 code units, which is a String's length. The server
+ * counts Unicode code points (an emoji such as 💇 is one there, two here), which is never more, so
+ * a text within the limit here always fits there. The server refuses a longer text and never cuts
+ * it, so a field with a limit does not take more than the limit holds.
  */
 object TextLimits {
     /** The name of a Client, of a Client created with an Appointment, of a Service and of a Service Menu Item. */

@@ -14,7 +14,7 @@
     "@hcm/telemetry": "workspace:*",
     "@trpc/server": "11.17.0",
     "uploadthing": "7.7.4",
-    "zod": "4.4.3"
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@types/node": "25.9.3",

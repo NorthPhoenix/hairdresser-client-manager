@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { appReleases, releasesSince } from "../appReleases";
 import { annotate } from "@hcm/telemetry";
-import { createTRPCRouter, stylistProcedure } from "../trpc";
+import { createTRPCRouter, protectedProcedure, stylistProcedure } from "../trpc";
 
 const releasesInput = z
   .object({
@@ -9,6 +9,45 @@ const releasesInput = z
     sinceVersionCode: z.number().int().min(0).max(2_100_000_000).optional()
   })
   .optional();
+
+/** What a crash report can say it was: a crash of the app's code, a freeze Android ended ("App isn't responding"), or a crash below it. */
+export const appCrashKinds = ["crash", "anr", "native_crash"] as const;
+
+// One line of a stack, or one exception's class: what the app sends is never longer.
+const crashLine = z.string().max(1000);
+
+// What a class name and a frame look like (`gz1`, `java.lang.IllegalStateException`; `s4.d.b(Unknown Source:43)`,
+// `java.lang.Thread.sleep(Native method)`, `a.B$c.<init>(B.kt:12)`): ASCII names, as the app's code and its
+// libraries have. The app sends nothing else. A line of another shape (a message, Russian text) is left out
+// of the event and counted; this checks the shape only, the app keeps what was typed out of a report.
+const className = /^[A-Za-z0-9_$.-]+$/;
+const frameLine = /^[A-Za-z0-9_$.<>-]+\([A-Za-z0-9_$. :-]*\)$/;
+
+// What the Android app found on the phone about a crash or a freeze (data/CrashReports.kt). Only
+// class names and code locations: never an exception's message, which can hold what was typed.
+// Anything but the kind and the time is left out when it cannot be read, rather than refusing the
+// report: the app drops a report the API refuses, so a refusal would lose it.
+const reportCrashInput = z.object({
+  kind: z.string().max(40),
+  // When it happened, by the phone's clock, in milliseconds since 1970 (the largest a Date holds).
+  happenedAt: z.number().int().min(0).max(8_640_000_000_000_000),
+  // The app's version that crashed, when the app knows it (Android does not say it for a freeze): a
+  // test build has the version code of the release it was made from and a name of its own.
+  versionCode: z.number().int().min(0).max(2_100_000_000).optional().catch(undefined),
+  versionName: z
+    .string()
+    .regex(/^[0-9A-Za-z.+-]{1,50}$/)
+    .optional()
+    .catch(undefined),
+  // The exception and its causes, outermost first.
+  exceptions: z.array(crashLine).max(50).optional().catch(undefined),
+  // The top of the stack where it broke: the innermost cause's, or the main thread's in a freeze.
+  frames: z.array(crashLine).max(200).optional().catch(undefined),
+  thread: z.enum(["main", "background"]).optional().catch(undefined),
+  inForeground: z.boolean().optional().catch(undefined),
+  // Reports the phone did not keep because more were waiting than it keeps.
+  droppedCount: z.number().int().min(0).max(1_000_000).optional().catch(undefined)
+});
 
 export const appReleaseRouter = createTRPCRouter({
   /**
@@ -37,5 +76,35 @@ export const appReleaseRouter = createTRPCRouter({
     }));
 
     return { ...result, downloadUrl };
+  }),
+
+  /**
+   * A crash or a freeze of the Android app, sent by the app on a later start, once someone is
+   * signed in (data/CrashReports.kt). Nothing is stored: the request's wide event is the record
+   * (`app.crash.*`, docs/observability.md), so a crash on the Stylist's phone is in the server log
+   * beside her requests. The frames of a release build are obfuscated; the R8 mapping kept for each
+   * published release turns them back into code (docs/releasing.md).
+   */
+  reportCrash: protectedProcedure.input(reportCrashInput).mutation(({ input }) => {
+    const kind = (appCrashKinds as readonly string[]).includes(input.kind) ? input.kind : "other";
+    const exceptions = input.exceptions?.filter((line) => className.test(line));
+    const frames = input.frames?.filter((line) => frameLine.test(line));
+    const unreadable = (input.exceptions?.length ?? 0) - (exceptions?.length ?? 0) + (input.frames?.length ?? 0) - (frames?.length ?? 0);
+
+    annotate({
+      "app.crash.kind": kind,
+      "app.crash.happened_at": new Date(input.happenedAt).toISOString(),
+      "app.crash.age_minutes": Math.round((Date.now() - input.happenedAt) / 60_000),
+      "app.crash.version_code": input.versionCode,
+      "app.crash.version": input.versionName,
+      "app.crash.exceptions": exceptions?.slice(0, 5),
+      "app.crash.frames": frames?.slice(0, 20),
+      "app.crash.unreadable_line_count": unreadable > 0 ? unreadable : undefined,
+      "app.crash.thread": input.thread,
+      "app.crash.in_foreground": input.inForeground,
+      "app.crash.dropped_count": input.droppedCount
+    });
+
+    return { recorded: true };
   })
 });

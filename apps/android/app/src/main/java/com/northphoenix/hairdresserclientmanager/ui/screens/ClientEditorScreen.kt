@@ -319,7 +319,7 @@ fun ClientEditorScreen(
         val contactFields = ContactImport.keptFields(ContactFields(name, phone, email, address), lastImport)
 
         // A US number is saved as it is shown, "(512) 917-4528", however it was typed; any other as typed.
-        phone = PhoneFormat.display(OneLine.clean(phone))
+        phone = PhoneFormat.saved(phone)
 
         // A Client who has been deleted since is no referrer: the link is gone on the server too.
         val referrerId = referredId?.takeIf { id -> clients.any { it.id == id } }
