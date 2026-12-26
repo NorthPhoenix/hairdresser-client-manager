@@ -111,6 +111,12 @@ The rule takes one `setContent` per test; to show the composable again with some
 
    `127.0.0.1` with `adb reverse` is used instead of `10.0.2.2` because uploaded photo URLs must resolve to the same address from both the backend and the device.
 
+Clerk ends a session on its own after its lifetime (a week). To see what the app does then, end the dev sign-in's session the same way:
+
+```sh
+adb shell am broadcast -a com.northphoenix.hairdresserclientmanager.debug.END_SESSION -p com.northphoenix.hairdresserclientmanager
+```
+
 The dev backend trusts whoever calls it and binds to loopback only. Never deploy it.
 
 ## Visual checks from the command line

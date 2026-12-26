@@ -129,8 +129,8 @@ class ReadCacheTest {
         }
     }
 
-    private fun TestScope.reads(server: Server, changes: Changes = Changes()) =
-        AppointmentReads(backgroundScope, changes, server::today, server::day, server::find, fetchSources = { emptyList() }, fetchMonth = server::month)
+    private fun TestScope.reads(server: Server, changes: Changes = Changes(), clock: () -> Instant = Instant::now) =
+        AppointmentReads(backgroundScope, changes, server::today, server::day, server::find, fetchSources = { emptyList() }, fetchMonth = server::month, clock = clock)
 
     /** What a screen that reads [flow] is shown, value by value. It starts reading at once, as a screen does. */
     private fun <T> TestScope.shownBy(flow: Flow<T>): Pair<List<T>, Job> {
@@ -686,6 +686,265 @@ class ReadCacheTest {
         assertEquals(listOf("day 2026-10-12", "day 2026-10-12", "day 2026-10-12"), server.requests)
         assertEquals(4500L, day.last().data?.single()?.serviceTotalCents)
         assertTrue(day.none { read -> read.data.orEmpty().any { it.note == "from before" && it.serviceTotalCents == 0L } })
+    }
+
+    // --- an Appointment at another time ---
+
+    /** [appointment] at [startsAt], as the answer to Edit Appointment puts it on each copy. */
+    private fun at(appointment: Appointment, startsAt: String) = appointment.copy(startsAt = startsAt)
+
+    @Test
+    fun `an Appointment moved to another day leaves the day on screen and joins the one it starts on now, also when the reload fails`() = runTest {
+        // Monday 10:00 and 11:00; Wednesday 10:00. Times in Chicago, five hours behind UTC in October.
+        val moved = appointment("a1")
+        val stays = at(appointment("a2", clientId = "c2"), "2026-10-12T16:00:00.000Z")
+        val wednesdays = at(appointment("a4", clientId = "c4"), "2026-10-14T15:00:00.000Z")
+        val server = Server().apply {
+            days[monday.day] = listOf(moved, stays)
+            days[wednesday.day] = listOf(wednesdays)
+        }
+        val reads = reads(server)
+        // Monday is the Home View's 'Tomorrow', Wednesday the Calendar's day; the Appointment's screen is open.
+        val (onMonday) = shownBy(reads.days.watch(monday))
+        val (onWednesday) = shownBy(reads.days.watch(wednesday))
+        val (itsScreen) = shownBy(reads.watch("a1"))
+        runCurrent()
+
+        // Edit Appointment moves it to Wednesday 9:00, and the reloads after it fail.
+        val later = at(moved, "2026-10-14T14:00:00.000Z")
+        server.online = false
+        reads.update("a1") { at(it, later.startsAt) }
+        reads.startChanged("a1", Instant.parse(later.startsAt))
+        assertTrue(failureOf { reads.days.refresh(monday) } is ApiException)
+        assertTrue(failureOf { reads.days.refresh(wednesday) } is ApiException)
+        runCurrent()
+
+        assertEquals(Read(LoadState.Loaded, listOf(stays)), onMonday.last())
+        assertEquals(Read(LoadState.Loaded, listOf(later, wednesdays)), onWednesday.last())
+        assertEquals(later.startsAt, itsScreen.last().data?.startsAt)
+
+        // Once the server can be reached, the days answer the same.
+        server.online = true
+        server.days[monday.day] = listOf(stays)
+        server.days[wednesday.day] = listOf(later, wednesdays)
+        reads.days.refresh(monday)
+        reads.days.refresh(wednesday)
+        runCurrent()
+        assertEquals(listOf("a2"), onMonday.last().data?.map { it.id })
+        assertEquals(listOf("a1", "a4"), onWednesday.last().data?.map { it.id })
+    }
+
+    @Test
+    fun `an Appointment moved to another day joins it from the list it was on, when its own screen is not open`() = runTest {
+        val server = Server().apply {
+            days[monday.day] = listOf(appointment("a1"))
+            days[tuesday.day] = listOf(at(appointment("a3", clientId = "c3"), "2026-10-13T20:00:00.000Z"))
+        }
+        val reads = reads(server)
+        val (onMonday) = shownBy(reads.days.watch(monday))
+        val (onTuesday) = shownBy(reads.days.watch(tuesday))
+        runCurrent()
+
+        // Moved from Home's card to Tuesday 8:00, before the 15:00 there.
+        server.online = false
+        reads.update("a1") { at(it, "2026-10-13T13:00:00.000Z") }
+        runCurrent()
+
+        assertEquals(Read(LoadState.Loaded, emptyList<Appointment>()), onMonday.last())
+        assertEquals(listOf("a1", "a3"), onTuesday.last().data?.map { it.id })
+    }
+
+    @Test
+    fun `an Appointment moved within its day goes where the day has it by its new start`() = runTest {
+        val first = appointment("a1")
+        val second = at(appointment("a2", clientId = "c2"), "2026-10-12T17:00:00.000Z")
+        val third = at(appointment("a3", clientId = "c3"), "2026-10-12T19:00:00.000Z")
+        val server = Server().apply { days[monday.day] = listOf(first, second, third) }
+        val reads = reads(server)
+        val (onMonday) = shownBy(reads.days.watch(monday))
+        runCurrent()
+
+        // 10:00 moved to 13:00, after 12:00 and before 14:00; then to 12:00 itself, after the one already there.
+        server.online = false
+        reads.update("a1") { at(it, "2026-10-12T18:00:00.000Z") }
+        runCurrent()
+        assertEquals(listOf("a2", "a1", "a3"), onMonday.last().data?.map { it.id })
+
+        reads.update("a1") { at(it, second.startsAt) }
+        runCurrent()
+        assertEquals(listOf("a2", "a1", "a3"), onMonday.last().data?.map { it.id })
+    }
+
+    @Test
+    fun `a change that keeps the start leaves the Appointment where it is on each list`() = runTest {
+        val first = appointment("a1")
+        val second = at(appointment("a2", clientId = "c2"), "2026-10-12T14:00:00.000Z")
+        val server = Server().apply { days[monday.day] = listOf(first, second) }
+        val reads = reads(server)
+        val (onMonday) = shownBy(reads.days.watch(monday))
+        runCurrent()
+
+        // The list is in the server's order. A status saved with the time and place the server answers, the same
+        // moment written another way, is not a move: the Appointment is not put in order by its start.
+        reads.update("a1") { at(it.copy(status = AppointmentStatus.COMPLETED), "2026-10-12T15:00:00Z") }
+        runCurrent()
+
+        assertEquals(listOf("a1", "a2"), onMonday.last().data?.map { it.id })
+        assertEquals(AppointmentStatus.COMPLETED, onMonday.last().data?.first()?.status)
+    }
+
+    @Test
+    fun `Today's list keeps a moved Appointment that is still of today or overdue, and takes one moved into today`() = runTest {
+        // It is Monday 13:00. On Today's list: Sunday's overdue Appointment, Monday 10:00 completed, and Monday 16:00.
+        val now = Instant.parse("2026-10-12T18:00:00.000Z")
+        val overdue = at(appointment("a0", clientId = "c0"), "2026-10-11T15:00:00.000Z")
+        val done = appointment("a1", status = AppointmentStatus.COMPLETED)
+        val later = at(appointment("a2", clientId = "c2"), "2026-10-12T21:00:00.000Z")
+        val tuesdays = at(appointment("a3", clientId = "c3"), "2026-10-13T15:00:00.000Z")
+        val server = Server().apply {
+            todays = listOf(overdue, done, later)
+            days[tuesday.day] = listOf(tuesdays)
+        }
+        val reads = reads(server, clock = { now })
+        val (today) = shownBy(reads.today.watch(monday))
+        val (onTuesday) = shownBy(reads.days.watch(tuesday))
+        runCurrent()
+        server.online = false
+
+        // The overdue Appointment moved to Saturday still waits for its outcome; 16:00 moved to 11:00 is still today's.
+        reads.update("a0") { at(it, "2026-10-10T15:00:00.000Z") }
+        reads.update("a2") { at(it, "2026-10-12T16:00:00.000Z") }
+        runCurrent()
+        assertEquals(listOf("a0", "a1", "a2"), today.last().data?.map { it.id })
+
+        // The completed Appointment moved to Sunday, and 11:00 moved to Tuesday: neither is on Today's list now.
+        reads.update("a1") { at(it, "2026-10-11T15:00:00.000Z") }
+        reads.update("a2") { at(it, "2026-10-13T16:00:00.000Z") }
+        runCurrent()
+        assertEquals(listOf("a0"), today.last().data?.map { it.id })
+        assertEquals(listOf("a3", "a2"), onTuesday.last().data?.map { it.id })
+
+        // Tuesday 10:00 moved to Monday 9:00, a time that has passed: on Today's list, by its start.
+        reads.update("a3") { at(it, "2026-10-12T14:00:00.000Z") }
+        runCurrent()
+        assertEquals(listOf("a0", "a3"), today.last().data?.map { it.id })
+        assertEquals(listOf("a2"), onTuesday.last().data?.map { it.id })
+    }
+
+    @Test
+    fun `an overdue Appointment given an outcome stays on Today's list until the list is read again`() = runTest {
+        val now = Instant.parse("2026-10-12T18:00:00.000Z")
+        val overdue = at(appointment("a0", clientId = "c0"), "2026-10-11T15:00:00.000Z")
+        val server = Server().apply { todays = listOf(overdue, appointment("a1")) }
+        val reads = reads(server, clock = { now })
+        val (today) = shownBy(reads.today.watch(monday))
+        runCurrent()
+
+        // «Завершена» on its card: the answer has the same start, so it is not put where a completed one of Sunday would be.
+        server.online = false
+        reads.update("a0") { at(it.copy(status = AppointmentStatus.COMPLETED), "2026-10-11T15:00:00Z") }
+        runCurrent()
+
+        assertEquals(listOf("a0", "a1"), today.last().data?.map { it.id })
+        assertEquals(AppointmentStatus.COMPLETED, today.last().data?.first()?.status)
+    }
+
+    @Test
+    fun `a moved Appointment takes a change still on its way to the day it joins, and only as shown`() = runTest {
+        val wednesdays = at(appointment("a4", clientId = "c4"), "2026-10-14T15:00:00.000Z")
+        val server = Server().apply {
+            days[monday.day] = listOf(appointment("a1"))
+            days[wednesday.day] = listOf(wednesdays)
+        }
+        val reads = reads(server)
+        val (onWednesday) = shownBy(reads.days.watch(wednesday))
+        val (_) = shownBy(reads.days.watch(monday))
+        runCurrent()
+
+        // A note typed on its screen is on its way when the move to Wednesday 9:00 is answered.
+        val note = reads.ahead("note:a1", "a1") { it.copy(note = "Bring swatches") }
+        note.show()
+        server.online = false
+        reads.update("a1") { at(it, "2026-10-14T14:00:00.000Z") }
+        runCurrent()
+
+        val shown = onWednesday.last()
+        assertEquals(listOf("a1", "a4"), shown.data?.map { it.id })
+        assertEquals("Bring swatches", shown.data?.first()?.note)
+        assertEquals(appointment("a1").note, shown.saved?.first()?.note)
+
+        // The note is not saved: the Appointment stays on Wednesday, without it.
+        note.settle()
+        runCurrent()
+        assertEquals(listOf("a1", "a4"), onWednesday.last().data?.map { it.id })
+        assertEquals(appointment("a1").note, onWednesday.last().data?.first()?.note)
+    }
+
+    @Test
+    fun `an Appointment moved right after it was created joins the day it starts on from the reply that created it`() = runTest {
+        val server = Server().apply { days[wednesday.day] = listOf(at(appointment("a4", clientId = "c4"), "2026-10-14T15:00:00.000Z")) }
+        val reads = reads(server)
+        val (onMonday) = shownBy(reads.days.watch(monday))
+        val (onWednesday) = shownBy(reads.days.watch(wednesday))
+        runCurrent()
+
+        // Booked for Monday 10:00, and moved to Wednesday 9:00 before any list or its own read has it.
+        server.online = false
+        reads.created(appointment("a1"))
+        reads.update("a1") { at(it, "2026-10-14T14:00:00.000Z") }
+        runCurrent()
+
+        assertEquals(Read(LoadState.Loaded, emptyList<Appointment>()), onMonday.last())
+        assertEquals(listOf("a1", "a4"), onWednesday.last().data?.map { it.id })
+    }
+
+    @Test
+    fun `the day and the month a moved Appointment is on are those of the list's timezone, not UTC's`() = runTest {
+        val october = MonthKey(YearMonth.of(2026, 10), zone)
+        val november = MonthKey(YearMonth.of(2026, 11), zone)
+        val server = Server().apply { days[monday.day] = listOf(appointment("a1")) }
+        val reads = reads(server)
+        val (onMonday) = shownBy(reads.days.watch(monday))
+        val (onTuesday) = shownBy(reads.days.watch(tuesday))
+        val (octoberShown) = shownBy(reads.months.watch(october))
+        val (novemberShown) = shownBy(reads.months.watch(november))
+        runCurrent()
+        server.online = false
+
+        // Monday 22:00 in Chicago is Tuesday in UTC: still Monday's.
+        reads.update("a1") { at(it, "2026-10-13T03:00:00.000Z") }
+        runCurrent()
+        assertEquals(listOf("a1"), onMonday.last().data?.map { it.id })
+        assertEquals(emptyList<String>(), onTuesday.last().data?.map { it.id })
+
+        // 31 October 22:00 in Chicago is November in UTC: still October's.
+        reads.update("a1") { at(it, "2026-11-01T03:00:00.000Z") }
+        runCurrent()
+        assertEquals(emptyList<String>(), onMonday.last().data?.map { it.id })
+        assertEquals(listOf("a1"), octoberShown.last().data?.map { it.id })
+        assertEquals(emptyList<String>(), novemberShown.last().data?.map { it.id })
+    }
+
+    @Test
+    fun `a month on screen has a moved Appointment when it starts in that month, and the other month does not`() = runTest {
+        val october = MonthKey(YearMonth.of(2026, 10), zone)
+        val november = MonthKey(YearMonth.of(2026, 11), zone)
+        val server = Server().apply {
+            days[monday.day] = listOf(appointment("a1"))
+            days[LocalDate.of(2026, 11, 3)] = listOf(at(appointment("a2", clientId = "c2"), "2026-11-03T16:00:00.000Z"))
+        }
+        val reads = reads(server)
+        val (octoberShown) = shownBy(reads.months.watch(october))
+        val (novemberShown) = shownBy(reads.months.watch(november))
+        runCurrent()
+
+        // To 2 November, 9:00: the first of November's.
+        server.online = false
+        reads.update("a1") { at(it, "2026-11-02T15:00:00.000Z") }
+        runCurrent()
+
+        assertEquals(emptySet<LocalDate>(), CalendarWeek.daysWithAppointments(octoberShown.last().data.orEmpty(), zone))
+        assertEquals(listOf("a1", "a2"), novemberShown.last().data?.map { it.id })
     }
 
     // --- a saved Client ---

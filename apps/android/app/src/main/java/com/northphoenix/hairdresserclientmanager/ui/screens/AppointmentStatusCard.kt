@@ -20,10 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.EventBusy
-import androidx.compose.material.icons.rounded.PersonOff
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -40,7 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -61,6 +56,7 @@ import com.northphoenix.hairdresserclientmanager.ui.components.HcmCard
 import com.northphoenix.hairdresserclientmanager.ui.components.Kicker
 import com.northphoenix.hairdresserclientmanager.ui.components.SideBySideOrStacked
 import com.northphoenix.hairdresserclientmanager.ui.components.fittedTextStyle
+import com.northphoenix.hairdresserclientmanager.ui.components.icon
 import com.northphoenix.hairdresserclientmanager.ui.theme.HcmColors
 import com.northphoenix.hairdresserclientmanager.ui.theme.colors
 
@@ -250,12 +246,3 @@ private val MainButtonChrome = ButtonPadding * 2 + CheckSize + IconGap + 2.dp
 
 private val ResultIconSize = 48.dp
 private val ResultGap = 14.dp
-
-/** The icon of a status in the card and its menu. */
-private val AppointmentStatus.icon: ImageVector
-    get() = when (this) {
-        AppointmentStatus.SCHEDULED -> Icons.Rounded.Schedule
-        AppointmentStatus.COMPLETED -> Icons.Rounded.CheckCircle
-        AppointmentStatus.NO_SHOW -> Icons.Rounded.PersonOff
-        AppointmentStatus.CANCELED -> Icons.Rounded.EventBusy
-    }

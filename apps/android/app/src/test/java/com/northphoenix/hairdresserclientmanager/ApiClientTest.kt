@@ -6,6 +6,7 @@ import com.northphoenix.hairdresserclientmanager.data.HcmApi
 import com.northphoenix.hairdresserclientmanager.data.AppointmentStatus
 import com.northphoenix.hairdresserclientmanager.data.ClientProfile
 import com.northphoenix.hairdresserclientmanager.data.ClientSaveSource
+import com.northphoenix.hairdresserclientmanager.data.DeviceFacts
 import com.northphoenix.hairdresserclientmanager.data.Language
 import com.northphoenix.hairdresserclientmanager.data.LocationType
 import com.northphoenix.hairdresserclientmanager.data.PhotoCategory
@@ -52,7 +53,8 @@ class ApiClientTest {
     @Before
     fun setUp() {
         server.start()
-        api = HcmApi(TrpcClient(server.url("/api/trpc").toString(), http) { "token-1" })
+        // Without the phone's facts, which only stylist.bootstrap sends (see the test of them below).
+        api = HcmApi(TrpcClient(server.url("/api/trpc").toString(), http) { "token-1" }, deviceFacts = { null })
     }
 
     @After
@@ -211,6 +213,54 @@ class ApiClientTest {
         assertEquals("""{"deviceLanguage":"ru"}""", server.takeRequest().url.queryParameter("input"))
     }
 
+    @Test
+    fun `the settings say how the phone shows the app, and no other query carries it`() = runTest {
+        val phone = DeviceFacts(
+            screenWidthDp = 384,
+            screenHeightDp = 832,
+            fontScale = 1.15f,
+            densityDpi = 450,
+            stableDensityDpi = 420,
+            fontWeightAdjustment = 0,
+            androidSdk = 35,
+        )
+        val device = """"device":{"screenWidthDp":384,"screenHeightDp":832,"fontScale":1.15,"densityDpi":450,"stableDensityDpi":420,"fontWeightAdjustment":0,"androidSdk":35}"""
+        val withPhone = HcmApi(TrpcClient(server.url("/api/trpc").toString(), http) { "token-1" }, deviceFacts = { phone })
+        val settings = """{"result":{"data":{"id":"s1","language":"ru","timezone":"America/Chicago","salonAddress":""}}}"""
+
+        enqueue(settings)
+        withPhone.bootstrap(Language.RU, "America/Chicago")
+        assertEquals("""{"deviceLanguage":"ru","deviceTimezone":"America/Chicago",$device}""", server.takeRequest().url.queryParameter("input"))
+
+        // Asked again without a timezone the server refused: still with them.
+        enqueue("""{"error":{"message":"[{\"code\":\"custom\",\"path\":[\"deviceTimezone\"],\"message\":\"Timezone is not valid.\"}]","code":-32600,"data":{"code":"BAD_REQUEST","httpStatus":400,"path":"stylist.bootstrap"}}}""", code = 400)
+        enqueue(settings)
+        withPhone.bootstrap(Language.RU, "GMT+03:00")
+        assertEquals("""{"deviceLanguage":"ru","deviceTimezone":"GMT+03:00",$device}""", server.takeRequest().url.queryParameter("input"))
+        assertEquals("""{"deviceLanguage":"ru",$device}""", server.takeRequest().url.queryParameter("input"))
+
+        // The other queries of a start carry the device's language and timezone, not these.
+        withPhone.carryDeviceDefaults(Language.RU, "America/Chicago")
+        enqueue("""{"result":{"data":[]}}""")
+        withPhone.listClients()
+        assertEquals("""{"deviceLanguage":"ru","deviceTimezone":"America/Chicago"}""", server.takeRequest().url.queryParameter("input"))
+        withPhone.stopCarryingDeviceDefaults()
+
+        // What Android does not say is left out.
+        val sparse = HcmApi(TrpcClient(server.url("/api/trpc").toString(), http) { "token-1" }) {
+            DeviceFacts(screenWidthDp = null, screenHeightDp = null, fontScale = null, densityDpi = null, stableDensityDpi = null, fontWeightAdjustment = null, androidSdk = 26)
+        }
+        enqueue(settings)
+        sparse.bootstrap(Language.RU, "America/Chicago")
+        assertEquals("""{"deviceLanguage":"ru","deviceTimezone":"America/Chicago","device":{"androidSdk":26}}""", server.takeRequest().url.queryParameter("input"))
+
+        // Facts that cannot be read cost the settings nothing: they are asked for without them.
+        val broken = HcmApi(TrpcClient(server.url("/api/trpc").toString(), http) { "token-1" }) { throw LinkageError("no configuration") }
+        enqueue(settings)
+        assertEquals("s1", broken.bootstrap(Language.RU, "America/Chicago").id)
+        assertEquals("""{"deviceLanguage":"ru","deviceTimezone":"America/Chicago"}""", server.takeRequest().url.queryParameter("input"))
+    }
+
     /** A sign-in provider that gives [kept] as the token it keeps and [issued] when asked for a new one, and says which it was asked for. */
     private class Tokens(private val kept: String?, private val issued: () -> String?) {
         val asked = mutableListOf<String>()
@@ -227,7 +277,7 @@ class ApiClientTest {
     fun `a signed-in request that gets no kept token goes out with a new one`() = runTest {
         // As when the app opens after a long pause: the provider fails to give the token it keeps.
         val tokens = Tokens(kept = null) { "token-2" }
-        val api = HcmApi(TrpcClient(server.url("/api/trpc").toString(), http, emptyMap(), SignInTokens(account = { "user-a" }, provider = tokens::token)))
+        val api = HcmApi(TrpcClient(server.url("/api/trpc").toString(), http, emptyMap(), SignInTokens(account = { "user-a" }, provider = tokens::token), wake = null))
 
         enqueue("""{"result":{"data":[]}}""")
 
@@ -241,7 +291,7 @@ class ApiClientTest {
     fun `a request tells the server how it came by its token, and one with the kept token tells nothing`() = runTest {
         val noted = Regex("""kept=none;kept_ms=\d+;fresh=ok;fresh_ms=\d+""")
         val tokens = Tokens(kept = null) { "token-2" }
-        val signedIn = HcmApi(TrpcClient(server.url("/api/trpc").toString(), http, emptyMap(), SignInTokens(account = { "user-a" }, provider = tokens::token)))
+        val signedIn = HcmApi(TrpcClient(server.url("/api/trpc").toString(), http, emptyMap(), SignInTokens(account = { "user-a" }, provider = tokens::token), wake = null))
 
         enqueue("""{"result":{"data":[]}}""")
         signedIn.listClients()

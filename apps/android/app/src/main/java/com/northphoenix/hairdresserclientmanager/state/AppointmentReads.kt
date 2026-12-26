@@ -1,6 +1,7 @@
 package com.northphoenix.hairdresserclientmanager.state
 
 import com.northphoenix.hairdresserclientmanager.data.Appointment
+import com.northphoenix.hairdresserclientmanager.data.AppointmentStatus
 import com.northphoenix.hairdresserclientmanager.data.ClientProfile
 import com.northphoenix.hairdresserclientmanager.domain.HomeOutcomes
 import java.time.Instant
@@ -58,6 +59,8 @@ internal class AppointmentReads(
     find: suspend (id: String) -> Appointment?,
     fetchSources: suspend (CopyTargetKey) -> List<Appointment>,
     fetchMonth: suspend (MonthKey) -> List<Appointment>,
+    // Now: an overdue Scheduled Appointment is on Today's list, whatever day it starts on.
+    private val clock: () -> Instant = Instant::now,
 ) {
     /**
      * Today's list holds every Scheduled Appointment that is overdue as well, of whatever day. So
@@ -163,11 +166,23 @@ internal class AppointmentReads(
         newest.value = Answer(appointment, changes.count, idsIn(appointment))
     }
 
-    /** Applies a change the server has just accepted to the copies of an Appointment on screen. */
+    /**
+     * Applies a change the server has just accepted to the copies of an Appointment on screen.
+     *
+     * A change that puts it at another time puts it where the server's lists have it now: on the
+     * list of the day, the month and Today ([isOnTodaysList]) it is on at its new start, by its start
+     * time, and on no other. So an Appointment moved off tomorrow is not under the Home View's
+     * 'Tomorrow' with its new time, and the day it moved to has it, also when the reload after the move fails.
+     * Any other change leaves it where it is on each list.
+     */
     fun update(id: String, change: (Appointment) -> Appointment) {
-        today.update { _, list -> list.map { if (it.id == id) change(it) else it } }
-        days.update { _, list -> list.map { if (it.id == id) change(it) else it } }
-        months.update { _, list -> list.map { if (it.id == id) change(it) else it } }
+        // What joins a list on screen that does not have it yet: the server's copy, changed, when the change moved it.
+        val joining = savedCopy(id)?.let { before -> change(before).takeIf { after -> isMoved(before, after) } }
+        val now = clock()
+
+        today.update { key, list -> list.relisted(id, change, joining) { isOnTodaysList(it, key, now) } }
+        days.update { key, list -> list.relisted(id, change, joining) { isOnDay(it, key) } }
+        months.update { key, list -> list.relisted(id, change, joining) { isInMonth(it, key) } }
         one.update { key, appointment -> if (key.id == id && appointment != null) change(appointment) else appointment }
         changes.changed(id)
     }
@@ -279,6 +294,14 @@ internal class AppointmentReads(
 
     private fun justCreated(id: String): Appointment? = newest.value?.takeIf { it.value.id == id && changes.isCurrent(it) }?.value
 
+    /** The Appointment as the server last answered it on screen: its own read's, else a list's, else the reply that created it. */
+    private fun savedCopy(id: String): Appointment? =
+        one.shown(AppointmentKey(id))?.takeIf { it.state == LoadState.Loaded }?.saved
+            ?: (today.shown.value.values + days.shown.value.values + months.shown.value.values).firstNotNullOfOrNull { list ->
+                list.read.takeIf { it.state == LoadState.Loaded }?.saved?.firstOrNull { it.id == id }
+            }
+            ?: justCreated(id)
+
     /** With the changes to it that are shown ahead of their answer. The reads lay them over their own answers themselves. */
     private fun Appointment.asShown(): Appointment =
         expected.value.values.fold(this) { shown, (id, edit) -> if (shown.id == id) edit(shown) else shown }
@@ -312,5 +335,64 @@ internal class AppointmentReads(
         /** What an Appointment repeats of others: a change to one of these is a change to it. */
         fun idsIn(appointment: Appointment): List<String> =
             listOf(appointment.id, appointment.primaryClientId) + appointment.participants.map { it.clientId }
+
+        private fun startOf(appointment: Appointment): Instant? = runCatching { Instant.parse(appointment.startsAt) }.getOrNull()
+
+        /** Whether [after] starts at another moment than [before]. A start that cannot be read moves nothing. */
+        fun isMoved(before: Appointment, after: Appointment): Boolean {
+            val from = startOf(before) ?: return false
+            val to = startOf(after) ?: return false
+
+            return from != to
+        }
+
+        /** Whether the Appointment is on the list of [key]'s day: it starts on that day in that timezone (`appointment.list`). */
+        fun isOnDay(appointment: Appointment, key: DayKey): Boolean = startOf(appointment)?.atZone(key.zone)?.toLocalDate() == key.day
+
+        /** Whether the Appointment is on the list of [key]'s month: it starts in that month in that timezone. */
+        fun isInMonth(appointment: Appointment, key: MonthKey): Boolean =
+            startOf(appointment)?.let { YearMonth.from(it.atZone(key.zone)) } == key.month
+
+        /**
+         * Whether the Appointment is on Today's list of [key]'s day at [now] (`appointment.home`): it
+         * starts on that day, or it is Scheduled and its start has passed, whatever day it was on.
+         */
+        fun isOnTodaysList(appointment: Appointment, key: DayKey, now: Instant): Boolean =
+            isOnDay(appointment, key) || (appointment.status == AppointmentStatus.SCHEDULED && startOf(appointment)?.isBefore(now) == true)
+
+        /**
+         * The list with [change] made to the Appointment [id]. Where the change keeps its start, it
+         * stays where it is. Where it moves it, it goes where the list has it by its start time while
+         * it [belongs] on the list, and leaves the list once it does not. [joining] is added to a list
+         * that does not have it yet, when it belongs there.
+         */
+        fun List<Appointment>.relisted(
+            id: String,
+            change: (Appointment) -> Appointment,
+            joining: Appointment?,
+            belongs: (Appointment) -> Boolean,
+        ): List<Appointment> {
+            val before = firstOrNull { it.id == id }
+                ?: return if (joining != null && belongs(joining)) placed(joining) else this
+            val after = change(before)
+
+            return when {
+                !isMoved(before, after) -> map { if (it.id == id) change(it) else it }
+                belongs(after) -> filterNot { it.id == id }.placed(after)
+                else -> filterNot { it.id == id }
+            }
+        }
+
+        /**
+         * The list with [appointment] after those that start before it or at the same time. The server
+         * orders a list by start time too; among equal starts it goes by when each was booked, which the
+         * reload brings.
+         */
+        private fun List<Appointment>.placed(appointment: Appointment): List<Appointment> {
+            val start = startOf(appointment) ?: return this + appointment
+            val at = indexOfFirst { other -> startOf(other)?.isAfter(start) == true }.let { if (it < 0) size else it }
+
+            return take(at) + appointment + drop(at)
+        }
     }
 }

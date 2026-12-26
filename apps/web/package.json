@@ -8,25 +8,25 @@
     "lint": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@clerk/nextjs": "latest",
+    "@clerk/nextjs": "^7.4.3",
     "@hcm/api": "workspace:*",
     "@hcm/db": "workspace:*",
     "@hcm/shared": "workspace:*",
     "@hcm/telemetry": "workspace:*",
-    "@trpc/server": "latest",
+    "@trpc/server": "^11.17.0",
     "@uploadthing/react": "^7.3.3",
-    "next": "latest",
-    "react": "latest",
-    "react-dom": "latest",
+    "next": "^16.5.3",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
     "sharp": "^0.35.6",
-    "uploadthing": "^7.7.4",
+    "uploadthing": "7.7.4",
     "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@types/node": "latest",
-    "@types/react": "latest",
-    "@types/react-dom": "latest",
+    "@types/node": "^25.9.1",
+    "@types/react": "^19.2.16",
+    "@types/react-dom": "^19.2.3",
     "tailwindcss": "^3.4.17",
-    "typescript": "latest"
+    "typescript": "^6.0.3"
   }
 }

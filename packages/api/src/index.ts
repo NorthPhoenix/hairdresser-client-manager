@@ -1,5 +1,5 @@
 export { appRouter, type AppRouter } from "./root";
-export { createTRPCContext, type CreateTRPCContextOptions } from "./context";
+export { createTRPCContext, type CreateTRPCContextOptions, type DatabaseWarmUp } from "./context";
 export { recordProcedureError } from "./trpc";
 export { appVersionFromHeaders, type AppVersion } from "./appReleases";
 export { appSignInFields } from "./appSignIn";

@@ -13,7 +13,11 @@ import kotlinx.serialization.json.put
 import java.time.Instant
 
 /** Typed wrappers over the tRPC procedures in packages/api. Optional inputs are omitted, not sent as null. */
-class HcmApi(private val trpc: TrpcClient) {
+class HcmApi(
+    private val trpc: TrpcClient,
+    /** What [bootstrap] says of the phone, for the server log; null sends nothing of it. */
+    private val deviceFacts: () -> DeviceFacts? = DeviceFacts::current,
+) {
     // --- stylist ---
 
     /**
@@ -22,6 +26,8 @@ class HcmApi(private val trpc: TrpcClient) {
      * read. A device can name a timezone the server does not know (a newer list of timezones, an
      * offset in place of a name), and the server creates no Stylist with one: the Stylist is then
      * created without it, in UTC, and confirms the timezone in onboarding like every new Stylist.
+     * Each call also says how the phone shows the app ([DeviceFacts]), which only goes into the
+     * server log; a server before it leaves it unread.
      */
     suspend fun bootstrap(deviceLanguage: Language, deviceTimezone: String): Stylist =
         try {
@@ -32,7 +38,14 @@ class HcmApi(private val trpc: TrpcClient) {
         }
 
     private suspend fun stylist(deviceLanguage: Language, timezone: String?): Stylist =
-        trpc.query("stylist.bootstrap", deviceDefaults(deviceLanguage, timezone))
+        trpc.query("stylist.bootstrap", withDeviceFacts(deviceDefaults(deviceLanguage, timezone)))
+
+    // Whatever goes wrong in reading the phone's facts, the settings are asked for without them.
+    private fun withDeviceFacts(input: JsonObject): JsonObject {
+        val facts = runCatching { deviceFacts()?.toJson() }.getOrNull() ?: return input
+
+        return JsonObject(input + ("device" to facts))
+    }
 
     private fun deviceDefaults(deviceLanguage: Language, timezone: String?): JsonObject =
         buildJsonObject {

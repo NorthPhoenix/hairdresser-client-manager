@@ -8,6 +8,7 @@ import com.northphoenix.hairdresserclientmanager.auth.AuthState
 import com.northphoenix.hairdresserclientmanager.core.AppContainer
 import com.northphoenix.hairdresserclientmanager.data.AndroidCrashes
 import com.northphoenix.hairdresserclientmanager.data.CrashReports
+import com.northphoenix.hairdresserclientmanager.data.DeviceFacts
 import com.northphoenix.hairdresserclientmanager.data.SharedPreferencesCrashStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +25,7 @@ class HcmApplication : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         val crashes = CrashReports(SharedPreferencesCrashStore(this))
         AndroidCrashes.catchUncaught(crashes, BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME)
+        DeviceFacts.watch(this)
         container = AppContainer(this)
         reportCrashes(crashes)
     }

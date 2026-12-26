@@ -37,7 +37,7 @@ hcm-logs search 'error.reason?' --since 30d           # rows that have the field
 hcm-logs search SSL warning                           # plain words: full-text search over messages and errors
 hcm-logs search 'app.crash.kind?' --since 7d          # crashes and freezes the Android app sent (see below)
 hcm-logs stats --by trpc.procedure --since 30d        # count, errors, refusals, p50/p95/max/avg
-hcm-logs stats event=hcm.request --by instance.cold_start --metric db.query_ms
+hcm-logs stats event=hcm.request trpc.procedure!=app.wake --by instance.cold_start --metric db.query_ms
 hcm-logs requests httpStatus=404 --since 7d          # Vercel's request records
 hcm-logs requests --unlogged pathType!=static --since 7d   # requests that printed no event
 hcm-logs stats --table requests --by route,httpStatus --since 7d
@@ -70,6 +70,10 @@ If Vercel answers `forbidden` or `permission_denied`, the token has expired or b
 ## The app's own crashes and freezes
 
 The Android app sends what went wrong on the phone (an exception nothing caught, an "App isn't responding" freeze, a native crash) to `app.reportCrash` on its next start, once someone is signed in. Each is one event with `app.crash.*` fields (kind, when, version, exception classes, the top frames); nothing else records them, so look for them with the failures. The frames of a release build are obfuscated: docs/releasing.md ("Reading a crash report") turns them back with the release's R8 mapping. The first start of that version also sends what Android still remembers from before it (a crash then without its exception and frames).
+
+## The app's wake-up request
+
+From apps after 1.43.0, the first request after 5 minutes without one, after the app starts, or after a wake that got no answer, goes with `app.wake`, sent without a sign-in so that the server starts while the phone fetches its token (docs/adr/0020). It waits for a new instance's database warm-up on purpose, so it is slow, unsigned and often the instance's `instance.cold_start`: leave it out (`trpc.procedure!=app.wake`) of latency, cold-start and no-token counts. Its `app.wake.warm_up` says what it found.
 
 ## Before concluding that something did not happen
 
