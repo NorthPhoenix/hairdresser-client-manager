@@ -30,7 +30,7 @@ There is no second cache beside it. The view model no longer keeps lists of load
 
 The app still asks the server again after every change, for what is on screen. Two more things happen, because the reload can fail and because most of the cache is not on screen.
 
-What is on screen is corrected at once with what the server has just confirmed: the new status, the saved Client's phone number, the Appointment that was deleted. This is the same as before the cache.
+What is on screen is corrected at once with what the server has just confirmed: the new status, the saved Client's phone number, the Appointment that was deleted. This is the same as before the cache. An Appointment at another time also leaves each list on screen that it is no longer on (a day's, a month's, Today's) and joins, by its start time, those it is on now, as their answers would have it: otherwise a failed reload would leave an Appointment moved off tomorrow under the Home View's 'Tomorrow'.
 
 Every cached answer that the change may have made wrong is never served again. The app counts the changes the server has confirmed, and every answer carries the count at the time its request was sent, together with the ids of the Appointments and Clients it holds. A change names what it touched. An answer that holds one of those, and was asked for before the change, is out of date: Store's validator treats it as not cached, and an answer that arrives after the change is dropped and asked for again. So a Calendar day that is not on screen is loaded anew the next time it is shown if it held the changed Appointment or Client, and stays cached if it did not. A saved Client's old phone number cannot come back from the cache, on whatever day the Appointment is.
 
