@@ -1,4 +1,4 @@
-import { annotate, recordError } from "@hcm/telemetry";
+import { annotate } from "@hcm/telemetry";
 import type { ClerkAuth, SignInProvider } from "./context";
 
 /**
@@ -13,10 +13,9 @@ export const sessionRenewalMinAgeMinutes = 12 * 60;
  * Why `app.renewSession` gave no ticket: the server has no sign-in provider (`unavailable`), the
  * token names no session (`no_session_id`), the provider knows no such active session
  * (`not_active`: ended, revoked or removed since the token was made), it is someone else's
- * (`other_user`), it is younger than [sessionRenewalMinAgeMinutes] (`too_young`), or the provider
- * could not be asked (`failed`).
+ * (`other_user`), or it is younger than [sessionRenewalMinAgeMinutes] (`too_young`).
  */
-export type SessionRenewalRefusal = "unavailable" | "no_session_id" | "not_active" | "other_user" | "too_young" | "failed";
+export type SessionRenewalRefusal = "unavailable" | "no_session_id" | "not_active" | "other_user" | "too_young";
 
 /**
  * A sign-in ticket for the user of [auth] when its session may be renewed, else null; docs/adr/0021.
@@ -28,8 +27,10 @@ export type SessionRenewalRefusal = "unavailable" | "no_session_id" | "not_activ
  * token's session is still active at Clerk: a session ended or revoked since its token was made
  * (tokens last a minute) is not brought back.
  *
- * Never throws for a refusal, and never for the provider: the app keeps its session and asks again
- * at its next start or return. What was decided is the request's `auth.renewal.*`.
+ * A refusal is an answer, null, after which the app does not ask about this session again while
+ * it runs. When the provider cannot be asked, this throws what it threw (`auth.renewal.result`
+ * `failed`), so the request fails and the app asks again at its next start or return. What was
+ * decided is the request's `auth.renewal.*`.
  */
 export async function sessionRenewalTicket(auth: ClerkAuth & { userId: string }, provider: SignInProvider | null | undefined): Promise<string | null> {
   const refuse = (result: SessionRenewalRefusal, ageMinutes?: number) => {
@@ -65,7 +66,7 @@ export async function sessionRenewalTicket(auth: ClerkAuth & { userId: string },
     annotate({ "auth.renewal.result": "issued", "auth.renewal.session_age_minutes": ageMinutes });
     return ticket;
   } catch (error) {
-    recordError(error, { handled: true, reason: "session_renewal_failed" });
-    return refuse("failed");
+    annotate({ "auth.renewal.result": "failed" });
+    throw error;
   }
 }

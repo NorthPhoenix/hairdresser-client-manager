@@ -56,7 +56,7 @@ async function renewal(auth: { userId: string | null; sessionId?: string | null 
       return { status: 200 };
     } catch (error) {
       thrown = error;
-      return { status: 401 };
+      return { status: (error as { code?: string }).code === "UNAUTHORIZED" ? 401 : 500 };
     }
   });
 
@@ -139,7 +139,7 @@ describe("app.renewSession", () => {
     expect(event).toMatchObject({ outcome: "success", "auth.renewal.result": "unavailable" });
   });
 
-  it("gives none, and records why, when Clerk cannot be asked about the session or for the ticket", async () => {
+  it("fails, so that the app asks again later, when Clerk cannot be asked about the session or for the ticket", async () => {
     const unreachable = new Error("Clerk did not answer");
 
     for (const overrides of [{ session: vi.fn().mockRejectedValue(unreachable) }, { signInTicket: vi.fn().mockRejectedValue(unreachable) }]) {
@@ -148,10 +148,10 @@ describe("app.renewSession", () => {
       const { provider } = providerWith(active(30), overrides);
       const { answer, thrown, event } = await renewal(signedIn, provider);
 
-      expect(thrown).toBeUndefined();
-      expect(answer).toEqual({ ticket: null });
-      expect(event).toMatchObject({ "auth.renewal.result": "failed" });
-      expect(JSON.stringify(event)).toContain("session_renewal_failed");
+      // Not the null of a refusal, after which the app would not ask about this session again.
+      expect(answer).toBeUndefined();
+      expect(thrown).toMatchObject({ code: "INTERNAL_SERVER_ERROR", cause: unreachable });
+      expect(event).toMatchObject({ "auth.renewal.result": "failed", "trpc.error_code": "INTERNAL_SERVER_ERROR" });
     }
   });
 
@@ -162,5 +162,45 @@ describe("app.renewSession", () => {
     expect(answer).toBeUndefined();
     expect(thrown).toMatchObject({ code: "UNAUTHORIZED" });
     expect(asked).toEqual({ sessions: [], tickets: [] });
+  });
+});
+
+describe("the server's provider (apps/web/server/sessionRenewal.ts)", () => {
+  type Provider = { signInProviderFrom: (client: () => unknown) => SignInProvider; ticketLifetimeSeconds: number };
+
+  async function loadProvider(): Promise<Provider> {
+    return await import(/* @vite-ignore */ new URL("../../../apps/web/server/sessionRenewal.ts", import.meta.url).href);
+  }
+
+  it("knows no session that Clerk answers 404 for, and passes on any other failure", async () => {
+    const { signInProviderFrom } = await loadProvider();
+    const failing = (status: number) => {
+      const error = Object.assign(new Error(`Clerk answered ${status}`), { status });
+
+      return signInProviderFrom(() => ({ sessions: { getSession: vi.fn().mockRejectedValue(error) } }));
+    };
+
+    await expect(failing(404).session("sess_1")).resolves.toBeNull();
+    await expect(failing(500).session("sess_1")).rejects.toMatchObject({ status: 500 });
+    await expect(failing(429).session("sess_1")).rejects.toMatchObject({ status: 429 });
+  });
+
+  it("reads the session's user, status and start from Clerk", async () => {
+    const { signInProviderFrom } = await loadProvider();
+    const getSession = vi.fn().mockResolvedValue({ id: "sess_1", userId: "user_1", status: "active", createdAt: 1_000, expireAt: 2_000 });
+    const provider = signInProviderFrom(() => ({ sessions: { getSession } }));
+
+    await expect(provider.session("sess_1")).resolves.toEqual({ userId: "user_1", status: "active", createdAt: 1_000 });
+    expect(getSession).toHaveBeenCalledWith("sess_1");
+  });
+
+  it("asks for a ticket for the user that lasts 5 minutes", async () => {
+    const { signInProviderFrom, ticketLifetimeSeconds } = await loadProvider();
+    const createSignInToken = vi.fn().mockResolvedValue({ token: ticket });
+    const provider = signInProviderFrom(() => ({ signInTokens: { createSignInToken } }));
+
+    await expect(provider.signInTicket("user_1")).resolves.toBe(ticket);
+    expect(createSignInToken).toHaveBeenCalledWith({ userId: "user_1", expiresInSeconds: 300 });
+    expect(ticketLifetimeSeconds).toBe(300);
   });
 });

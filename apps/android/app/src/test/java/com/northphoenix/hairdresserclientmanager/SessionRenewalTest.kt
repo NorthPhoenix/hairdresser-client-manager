@@ -62,6 +62,7 @@ class SessionRenewalTest {
 
             assertEquals(1, asked)
             assertEquals(listOf("sess_1" to "sit_1"), gateway.swaps)
+            assertEquals(SessionRenewal.Outcome.RENEWED, renewal.lastOutcome)
         }
 
     @Test
@@ -95,6 +96,7 @@ class SessionRenewalTest {
 
             renewal.renewIfDue()
             advanceUntilIdle()
+            assertEquals(SessionRenewal.Outcome.REFUSED, renewal.lastOutcome)
             assertNull(renewal.renewIfDue())
             advanceUntilIdle()
 
@@ -117,7 +119,8 @@ class SessionRenewalTest {
 
             renewal.renewIfDue()
             advanceUntilIdle()
-            renewal.renewIfDue()
+            assertEquals(SessionRenewal.Outcome.NOT_ASKED, renewal.lastOutcome)
+            assertNotNull(renewal.renewIfDue())
             advanceUntilIdle()
 
             assertEquals(2, asked)
@@ -151,10 +154,27 @@ class SessionRenewalTest {
 
             renewal.renewIfDue()
             advanceUntilIdle()
+            assertEquals(SessionRenewal.Outcome.KEPT, renewal.lastOutcome)
             assertNotNull(renewal.renewIfDue())
             advanceUntilIdle()
 
             assertEquals(2, gateway.swaps.size)
+        }
+
+    @Test
+    fun `a swap that ends signed out says so, and with no session left nothing more is asked`() =
+        runTest {
+            val gateway = Gateway(sessionOf(30), swap = SessionSwap.SIGNED_OUT)
+            var asked = 0
+            val renewal = renewal(gateway) { asked++; "sit_1" }
+
+            renewal.renewIfDue()
+            advanceUntilIdle()
+            assertEquals(SessionRenewal.Outcome.SIGNED_OUT, renewal.lastOutcome)
+
+            gateway.session = null
+            assertNull(renewal.renewIfDue())
+            assertEquals(1, asked)
         }
 
     @Test

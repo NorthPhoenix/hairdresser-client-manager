@@ -27,9 +27,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Email/password Stylist auth through Clerk (ADR 0004). The sign-in screens are the app's own: see [SignInFlow]. */
@@ -46,6 +48,10 @@ class ClerkAuthGateway(
 
     // The sign-in from before a swap of the session (swapSession), while it is under way.
     private val swapping = MutableStateFlow<AuthState.SignedIn?>(null)
+
+    // A sign-out and a swap, one at a time: a swap that began while a sign-out was on its way would
+    // sign in again after it.
+    private val sessionChange = Mutex()
 
     override val state: StateFlow<AuthState> =
         combine(
@@ -72,9 +78,16 @@ class ClerkAuthGateway(
             .stateIn(scope, SharingStarted.Eagerly, AuthState.Loading)
 
     // Clerk keeps its copy of the user up to date from every answer it gets, the answer to a saved name among them.
+    // During a swap Clerk has no user for a moment: the name stays, as the sign-in does (stateDuringSwap).
     override val accountName: StateFlow<AccountName?> =
-        Clerk.userFlow
-            .map { user -> user?.let { AccountName(it.firstName.orEmpty(), it.lastName.orEmpty()) } }
+        combine(Clerk.userFlow, swapping) { user, held -> user to held }
+            .scan(null as AccountName?) { last, (user, held) ->
+                when {
+                    user != null -> AccountName(user.firstName.orEmpty(), user.lastName.orEmpty())
+                    held != null -> last
+                    else -> null
+                }
+            }
             .stateIn(scope, SharingStarted.Eagerly, null)
 
     // Lives as long as the app does, so a request that is on its way survives the screen being recreated.
@@ -125,10 +138,8 @@ class ClerkAuthGateway(
         }
     }
 
-    override suspend fun signOut() {
-        // Not in the middle of a swap, whose new session would come after the sign-out and stay.
-        untilSwapped()
-
+    // Not in the middle of a swap, whose new session would come after the sign-out and stay.
+    override suspend fun signOut() = sessionChange.withLock {
         val thrown =
             try {
                 Clerk.auth.signOut()
@@ -148,6 +159,9 @@ class ClerkAuthGateway(
 
     /** An empty part takes that part of the name off the account. */
     override suspend fun saveAccountName(name: AccountName) {
+        // Saved to the account of the session there will be once a swap has ended.
+        untilSwapped()
+
         val user = Clerk.user ?: throw ApiException("Nobody is signed in.", code = ACCOUNT_NAME_NOT_SAVED)
         val result = user.update(User.UpdateParams(firstName = name.first, lastName = name.last))
 
@@ -184,23 +198,33 @@ class ClerkAuthGateway(
     override suspend fun swapSession(oldSessionId: String, ticket: String): SessionSwap {
         val held = state.value as? AuthState.SignedIn ?: return SessionSwap.KEPT
 
-        // One swap at a time, and only of the session there is.
-        if (Clerk.session?.id != oldSessionId || !swapping.compareAndSet(null, held)) {
+        // Not during a sign-out or another swap, and only of the session there is.
+        if (!sessionChange.tryLock()) {
             return SessionSwap.KEPT
         }
 
-        return try {
-            swapped(held, oldSessionId, ticket)
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
-            when (Clerk.session?.id) {
-                null -> SessionSwap.SIGNED_OUT
-                oldSessionId -> SessionSwap.KEPT
-                else -> SessionSwap.SWAPPED
+        try {
+            if (Clerk.session?.id != oldSessionId) {
+                return SessionSwap.KEPT
+            }
+
+            swapping.value = held
+
+            return try {
+                swapped(held, oldSessionId, ticket)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                when (Clerk.session?.id) {
+                    null -> SessionSwap.SIGNED_OUT
+                    oldSessionId -> SessionSwap.KEPT
+                    else -> SessionSwap.SWAPPED
+                }
+            } finally {
+                swapping.value = null
             }
         } finally {
-            swapping.value = null
+            sessionChange.unlock()
         }
     }
 
@@ -241,7 +265,16 @@ class ClerkAuthGateway(
             combine(Clerk.isAuthFlowCompleteFlow, Clerk.userFlow) { complete, user -> complete && user?.id == held.userId }.first { it }
         }
 
-        return if (reported == true || Clerk.session != null) SessionSwap.SWAPPED else SessionSwap.SIGNED_OUT
+        if (reported != true && Clerk.session == null) {
+            return SessionSwap.SIGNED_OUT
+        }
+
+        // Clerk takes the client from every answer it gets, also from one to a request that went
+        // out before the swap (its own refresh at a return to the app), which still has the old
+        // session. Asked once more now, so that the client it takes last is one with the new session.
+        Clerk.refreshClient()
+
+        return SessionSwap.SWAPPED
     }
 
     private suspend fun untilSwapped() {
