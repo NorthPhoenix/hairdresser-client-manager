@@ -652,5 +652,26 @@
         "If the app closes with an error or freezes, it now reports it by itself, so the cause can be found and fixed"
       ]
     }
+  },
+  {
+    "versionCode": 47,
+    "versionName": "1.45.0",
+    "date": "2026-12-26",
+    "notes": {
+      "ru": [
+        "Когда приложение просит войти снова, после входа открывается то же, что было открыто: запись, набранный, но ещё не сохранённый текст и выбранный день в календаре",
+        "Статус записи на карточках, в истории клиента и вверху экрана записи теперь показан со своим значком, как в разделе «Статус»",
+        "Запись, перенесённая на другой день, сразу пропадает из списка старого дня и появляется в новом",
+        "Если, пока приложение было свёрнуто, включилась тёмная тема или поменялся размер шрифта, при возвращении списки теперь обновляются",
+        "После перерыва записи загружаются быстрее, до секунды"
+      ],
+      "en": [
+        "When the app asks you to sign in again, you're back where you were after signing in: the open Appointment, text you typed but hadn't saved yet, and the Calendar's selected day",
+        "An Appointment's status on the cards, in a Client's history and at the top of the Appointment screen now has its own icon, as in the Status section",
+        "An Appointment moved to another day leaves the old day's list at once and shows up on the new day",
+        "If the dark theme came on or the font size changed while the app was in the background, the lists now refresh when you come back",
+        "After a break, Appointments load faster, by up to a second"
+      ]
+    }
   }
 ]
