@@ -11,7 +11,8 @@ import { appRouter, appSignInFields, appVersionFromHeaders, createTRPCContext, r
 import { annotate, recordError, recordingStatus, requestFields } from "@hcm/telemetry";
 import type { UTApi } from "uploadthing/server";
 import { accountName, photoOrigins, readSharePhoto } from "../../../../server/profileShare";
-import { signedInUserId } from "../../../../server/signIn";
+import { clerkSignInProvider } from "../../../../server/sessionRenewal";
+import { signedIn } from "../../../../server/signIn";
 
 // UploadThing's SDK, loaded the first time a file is deleted and not with the route: it is about a
 // sixth of what a new server instance loads before its first request, which nearly never deletes
@@ -63,7 +64,7 @@ function handler(request: Request) {
       createTRPCContext({
         auth: async () => {
           // Read here, not by proxy.ts, which does not run for this route (server/signIn.ts says why).
-          const userId = await signedInUserId(request);
+          const { userId, sessionId } = await signedIn(request);
 
           // Signed in, so its procedure uses the database next. The first such request on a new
           // instance waits for the warm-up while that is under way, and takes its connections.
@@ -72,7 +73,8 @@ function handler(request: Request) {
           }
 
           return {
-            userId
+            userId,
+            sessionId
           };
         },
         photoOrigins,
@@ -85,7 +87,9 @@ function handler(request: Request) {
         appDownloadUrl: process.env.APP_DOWNLOAD_URL,
         publishedRelease,
         // `app.wake`, sent without a sign-in token, keeps this instance running until its warm-up has ended.
-        whileDatabaseWarmsUp
+        whileDatabaseWarmsUp,
+        // `app.renewSession` asks Clerk about the session and for a sign-in ticket (docs/adr/0021).
+        signInProvider: clerkSignInProvider
       }),
     // The reply to an unexpected failure says nothing about it, so the request's event has to.
     onError: recordProcedureError

@@ -672,6 +672,8 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
                 } else {
                     early?.cancelLists()
                 }
+                // A day after its sign-in, the session is traded for a new one, so that the Stylist is not asked to sign in a week after it.
+                container.sessionRenewal?.renewIfDue()
             } catch (error: CancellationException) {
                 early?.cancelLists()
                 throw error
@@ -795,6 +797,8 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
         if (_stylist.value != null) {
             // A new version may have come out while the app was away.
             loadAppReleases()
+            // The session may have become a day old meanwhile (see loadStylist).
+            container.sessionRenewal?.renewIfDue()
         }
         if (_stylist.value?.onboardingComplete == true) {
             // The day may have ended meanwhile. Now, so that the screen is on the new day before the reload has its turn.

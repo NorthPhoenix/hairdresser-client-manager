@@ -5,6 +5,36 @@ import type { SharePhotoReader } from "./shareImage";
 
 export type ClerkAuth = {
   userId: string | null;
+  /**
+   * The sign-in session the request's token belongs to (the token's `sid`), when it names one.
+   * Only `app.renewSession` reads it. Left out (the dev backend, tests): no session is renewed.
+   */
+  sessionId?: string | null;
+};
+
+/**
+ * A sign-in session as the sign-in provider (Clerk) has it now: whose it is, whether it is still
+ * active (`active`; Clerk also says `revoked`, `ended`, `expired`, `removed`, `replaced`,
+ * `abandoned`), and when it began, in milliseconds since 1970.
+ */
+export type ProviderSession = {
+  userId: string;
+  status: string;
+  createdAt: number;
+};
+
+/**
+ * What `app.renewSession` asks of the sign-in provider (apps/web's `clerkSignInProvider`).
+ * Both may throw when the provider cannot be asked.
+ */
+export type SignInProvider = {
+  /** The session [sessionId] as the provider has it now, or null when it knows no such session. */
+  session: (sessionId: string) => Promise<ProviderSession | null>;
+  /**
+   * A sign-in ticket for [userId]: signs that user in once, without a password, within a few
+   * minutes (Clerk's sign-in tokens, the `ticket` strategy).
+   */
+  signInTicket: (userId: string) => Promise<string>;
 };
 
 export type CreateTRPCContextOptions = {
@@ -52,6 +82,11 @@ export type CreateTRPCContextOptions = {
    * done so already. Left out (the dev backend, tests): there is nothing to wait for.
    */
   whileDatabaseWarmsUp?: (() => Promise<DatabaseWarmUp>) | null;
+  /**
+   * The sign-in provider, for `app.renewSession`. Left out (the dev backend, tests): no session
+   * is renewed.
+   */
+  signInProvider?: SignInProvider | null;
 };
 
 /**
@@ -74,9 +109,13 @@ type AppRequestContext = {
   publishedRelease?: PublishedReleaseReader | null;
 };
 
-/** What the server instance offers a request beside the database. Optional in the context too: a context made without it (a test) has nothing to wait for. */
+/**
+ * What the server instance offers a request beside the database. Optional in the context too: a
+ * context made without it (a test) has nothing to wait for, and no sign-in provider.
+ */
 type InstanceContext = {
   whileDatabaseWarmsUp?: (() => Promise<DatabaseWarmUp>) | null;
+  signInProvider?: SignInProvider | null;
 };
 
 export async function createTRPCContext({
@@ -88,7 +127,8 @@ export async function createTRPCContext({
   appVersion = null,
   appDownloadUrl = null,
   publishedRelease = null,
-  whileDatabaseWarmsUp = null
+  whileDatabaseWarmsUp = null,
+  signInProvider = null
 }: CreateTRPCContextOptions) {
   const clerkAuth = await auth();
   const app: AppRequestContext = {
@@ -96,7 +136,7 @@ export async function createTRPCContext({
     appDownloadUrl: appDownloadUrl?.trim() || null,
     publishedRelease
   };
-  const instance: InstanceContext = { whileDatabaseWarmsUp };
+  const instance: InstanceContext = { whileDatabaseWarmsUp, signInProvider };
 
   return {
     db,

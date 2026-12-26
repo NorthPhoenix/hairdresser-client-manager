@@ -35,6 +35,24 @@ enum class SessionCheck {
 }
 
 /**
+ * The sign-in session on this device as the provider has it: its id, and when it began (the
+ * sign-in, or the renewal that made it), in milliseconds since 1970 by the provider's clock.
+ */
+data class SessionInfo(val id: String, val createdAtMillis: Long)
+
+/** How [AuthGateway.swapSession] ended. */
+enum class SessionSwap {
+    /** Signed in with the new session. */
+    SWAPPED,
+
+    /** Nothing changed: still signed in with the session there was (it could not be ended, or it was not the one to trade). */
+    KEPT,
+
+    /** The old session ended and the new one did not start: signed out, as when a session ends on its own. */
+    SIGNED_OUT,
+}
+
+/**
  * The first and last name on the Stylist's sign-in account. Clients see it on Profile Shares and
  * Share Images; the account's email address never stands in for it. An account without a name
  * has two empty parts.
@@ -85,6 +103,20 @@ interface AuthGateway {
     /** Asks the provider about the session after the API refused its token. */
     suspend fun checkSession(): SessionCheck = SessionCheck.ALIVE
 
+    /**
+     * The session this device is signed in with, or null when there is none, or when the provider
+     * says nothing of it: such a session is never renewed (see [SessionRenewal]).
+     */
+    fun session(): SessionInfo? = null
+
+    /**
+     * Trades the session [oldSessionId] for a new one, signed in with [ticket], a sign-in ticket
+     * from `app.renewSession` (see [SessionRenewal]). [state] stays the [AuthState.SignedIn] it was
+     * all along, also while the provider has no session for a moment, and a token, a session check
+     * or a sign-out asked for meanwhile waits for the swap to end. Throws nothing but a cancellation.
+     */
+    suspend fun swapSession(oldSessionId: String, ticket: String): SessionSwap = SessionSwap.KEPT
+
     /** Retries provider start-up after [AuthState.Failed]. */
     fun retry() {}
 
@@ -93,6 +125,14 @@ interface AuthGateway {
 }
 
 private val NoAccountName: StateFlow<AccountName?> = MutableStateFlow(null)
+
+/**
+ * What [AuthGateway.state] says while a session is traded for a new one ([held]: the sign-in from
+ * before the swap; null when none is under way): the provider has no session for a moment, which
+ * the app must not take for a sign-out. Once the provider has a sign-in again, that one.
+ */
+internal fun stateDuringSwap(provider: AuthState, held: AuthState.SignedIn?): AuthState =
+    if (held != null && provider !is AuthState.SignedIn) held else provider
 
 /** The code of the failure of [AuthGateway.saveAccountName] when the provider refused or failed to save the name. */
 const val ACCOUNT_NAME_NOT_SAVED = "ACCOUNT_NAME_NOT_SAVED"

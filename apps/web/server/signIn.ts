@@ -281,6 +281,15 @@ export function clerkFromEnvironment(): ClerkClient {
  * token is checked without a call to Clerk (see `checked`).
  */
 export async function signedInUserId(request: Request, client: () => SignInChecker = clerkFromEnvironment): Promise<string | null> {
+  return (await signedIn(request, client)).userId;
+}
+
+/**
+ * The same as [signedInUserId], with the sign-in session the request's token belongs to (its
+ * `sid`), which `app.renewSession` renews. Null for both when the request is not signed in; the
+ * session is null as well when the token names none of Clerk's form.
+ */
+export async function signedIn(request: Request, client: () => SignInChecker = clerkFromEnvironment): Promise<{ userId: string | null; sessionId: string | null }> {
   // Whether a sign-in came with the request, never what it says.
   annotate({
     "auth.has_authorization_header": request.headers.has("authorization"),
@@ -291,10 +300,12 @@ export async function signedInUserId(request: Request, client: () => SignInCheck
     const state = await checked(request, client);
     const auth = state.toAuth();
     const userId = auth?.userId ?? null;
+    let sessionId: string | null = null;
 
     if (userId !== null) {
       // Read inside the telemetry's own guard: nothing in it may turn a sign-in into a refusal.
       annotate(() => sessionFields(auth));
+      sessionId = sessionFields(auth)["auth.session_id"] ?? null;
     } else {
       // Clerk's code for why the request is not signed in (a missing, expired or refused token).
       // A session Clerk has not let in yet (one with a task to do first) is signed in to Clerk
@@ -302,7 +313,7 @@ export async function signedInUserId(request: Request, client: () => SignInCheck
       annotate({ "auth.signed_out_reason": state.reason?.slice(0, 80) ?? (state.isSignedIn ? "session-pending" : undefined) });
     }
 
-    return userId;
+    return { userId, sessionId };
   } catch (error) {
     // Clerk refuses a sign-in token that is wrong, also one it cannot decode at all (`Bearer
     // a.b.c`), though its middleware failed on such a token instead. Should this check ever fail
@@ -320,6 +331,6 @@ export async function signedInUserId(request: Request, client: () => SignInCheck
     annotate({ "auth.sign_in_fallback": true });
     recordError(error, { handled: true, reason: "clerk_token_undecodable" });
 
-    return null;
+    return { userId: null, sessionId: null };
   }
 }

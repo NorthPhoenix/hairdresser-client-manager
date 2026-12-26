@@ -5,6 +5,7 @@ import com.northphoenix.hairdresserclientmanager.BuildConfig
 import com.northphoenix.hairdresserclientmanager.auth.AuthGateway
 import com.northphoenix.hairdresserclientmanager.auth.AuthState
 import com.northphoenix.hairdresserclientmanager.auth.ClerkAuthGateway
+import com.northphoenix.hairdresserclientmanager.auth.SessionRenewal
 import com.northphoenix.hairdresserclientmanager.auth.createDevAuthGateway
 import com.northphoenix.hairdresserclientmanager.data.AndroidPhoneCalendarStore
 import com.northphoenix.hairdresserclientmanager.data.AndroidSmsGateway
@@ -51,6 +52,9 @@ class AppContainer(context: Context) {
     // Every request names the app's version, so the server can tell which app a Stylist uses.
     val api = HcmApi(TrpcClient(config.trpcUrl, http, TrpcClient.versionHeaders(BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME), signIn))
     val uploads = UploadThingClient(config.uploadThingUrl, http, signIn)
+
+    /** Trades the sign-in session for a new one once it is a day old, so that a Stylist who uses the app is not asked to sign in (docs/adr/0021). */
+    val sessionRenewal: SessionRenewal? = auth?.let { SessionRenewal(it, api::renewSession, scope, BuildConfig.SESSION_RENEW_AFTER_MINUTES * 60_000) }
 
     /** What this device remembers about app updates: the version whose notes were seen, and the one put off. */
     val appUpdateStore by lazy { SharedPreferencesAppUpdateStore(appContext) }

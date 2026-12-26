@@ -8,7 +8,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.time.Instant
 
@@ -104,6 +106,13 @@ class HcmApi(
 
         trpc.mutation<JsonObject>("app.reportCrash", input)
     }
+
+    /**
+     * A sign-in ticket to trade the session for a new one (`app.renewSession`, see
+     * `SessionRenewal`), or null when the server will not renew it.
+     */
+    suspend fun renewSession(): String? =
+        trpc.mutation<JsonObject>("app.renewSession", JsonObject(emptyMap()))["ticket"]?.jsonPrimitive?.contentOrNull
 
     // --- clients ---
 

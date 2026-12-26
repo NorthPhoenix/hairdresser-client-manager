@@ -26,6 +26,12 @@ hcm.apiBaseUrl=http://10.0.2.2:3000
 
 # Origin used in Profile Share links. Defaults to hcm.apiBaseUrl.
 hcm.webBaseUrl=
+
+# Debug builds only: how old, in minutes, the sign-in session has to be before the app trades it
+# for a new one (docs/adr/0021). Defaults to 1440, a day, as in release builds. The server renews
+# only sessions 12 hours old or more (sessionRenewalMinAgeMinutes in packages/api), so a shorter
+# value is for a local server with that lowered as well.
+hcm.sessionRenewAfterMinutes=
 ```
 
 Any of these can also be passed as a Gradle property, for example `./gradlew :app:assembleRelease -Phcm.apiBaseUrl=https://example.com`.
