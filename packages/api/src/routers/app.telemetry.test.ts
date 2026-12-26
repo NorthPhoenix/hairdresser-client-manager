@@ -13,13 +13,14 @@ beforeEach(() => {
 
 afterEach(tearDownTelemetry);
 
-function callerFor(userId: string | null = "clerk_1") {
+function callerFor(userId: string | null = "clerk_1", context: Partial<TRPCContext> = {}) {
   return appRouter.createCaller({
     clerkAuth: { userId },
-    // A crash report reads and writes nothing: any query would fail here.
+    // A crash report and a wake read and write nothing: any query would fail here.
     db: withTransaction({}),
     photoOrigins: [],
-    unusedFiles: []
+    unusedFiles: [],
+    ...context
   } as unknown as TRPCContext);
 }
 
@@ -164,5 +165,60 @@ describe("app.reportCrash", () => {
 
     expect(event).toMatchObject({ "trpc.error_code": "UNAUTHORIZED" });
     expect(event).not.toHaveProperty("app.crash.kind");
+  });
+});
+
+describe("app.wake", () => {
+  it("waits, without a sign-in, while the instance is opening its database connections", async () => {
+    let warmUpEnded = false;
+    const whileDatabaseWarmsUp = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      warmUpEnded = true;
+      return "waited" as const;
+    };
+
+    const event = await eventOf(() => callerFor(null, { whileDatabaseWarmsUp }).app.wake({ quietMinutes: 42 }));
+
+    // Answered only once the warm-up had ended, so that the instance runs until then.
+    expect(warmUpEnded).toBe(true);
+    expect(event).toMatchObject({
+      outcome: "success",
+      "trpc.procedure": "app.wake",
+      "app.wake.warm_up": "waited",
+      "app.wake.quiet_minutes": 42
+    });
+    expect(event["db.query_count"] ?? 0).toBe(0);
+  });
+
+  it("answers at once on a running instance, signed in or not, and asks nothing of the database", async () => {
+    const whileDatabaseWarmsUp = async () => "warm" as const;
+
+    for (const userId of [null, "clerk_1"]) {
+      telemetry.lines.length = 0;
+      await expect(callerFor(userId, { whileDatabaseWarmsUp }).app.wake({ quietMinutes: 5 })).resolves.toEqual({ awake: true });
+    }
+
+    const event = await eventOf(() => callerFor(null, { whileDatabaseWarmsUp }).app.wake());
+
+    expect(event).toMatchObject({ outcome: "success", "app.wake.warm_up": "warm" });
+    // Left out: the app had asked nothing since it started.
+    expect(event).not.toHaveProperty("app.wake.quiet_minutes");
+    expect(event["db.query_count"] ?? 0).toBe(0);
+  });
+
+  it("says so where there is no warm-up to wait for (the dev backend)", async () => {
+    const event = await eventOf(() => callerFor(null).app.wake({ quietMinutes: 0 }));
+
+    expect(event).toMatchObject({ outcome: "success", "app.wake.warm_up": "not_configured", "app.wake.quiet_minutes": 0 });
+  });
+
+  it("leaves out what it cannot read rather than refusing it", async () => {
+    for (const input of [{ quietMinutes: -1 }, { quietMinutes: 1.5 }, { quietMinutes: "Anna Petrova" }, "anna@example.com", 7]) {
+      telemetry.lines.length = 0;
+      const event = await eventOf(() => callerFor(null).app.wake(input as never));
+
+      expect(event).toMatchObject({ outcome: "success", "app.wake.warm_up": "not_configured" });
+      expect(event).not.toHaveProperty("app.wake.quiet_minutes");
+    }
   });
 });
