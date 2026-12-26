@@ -15,10 +15,10 @@ importers:
         specifier: ^1.5.3
         version: 1.5.3
       turbo:
-        specifier: latest
+        specifier: ^2.9.16
         version: 2.9.16
       typescript:
-        specifier: latest
+        specifier: ^6.0.3
         version: 6.0.3
 
   apps/dev-backend:
@@ -55,7 +55,7 @@ importers:
   apps/web:
     dependencies:
       '@clerk/nextjs':
-        specifier: latest
+        specifier: ^7.4.3
         version: 7.4.3(next@16.5.3(@opentelemetry/api@1.9.1)(@types/node@25.9.1)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@hcm/api':
         specifier: workspace:*
@@ -70,44 +70,44 @@ importers:
         specifier: workspace:*
         version: link:../../packages/telemetry
       '@trpc/server':
-        specifier: latest
+        specifier: ^11.17.0
         version: 11.17.0(typescript@6.0.3)
       '@uploadthing/react':
         specifier: ^7.3.3
         version: 7.3.3(next@16.5.3(@opentelemetry/api@1.9.1)(@types/node@25.9.1)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react@19.2.7)(uploadthing@7.7.4(next@16.5.3(@opentelemetry/api@1.9.1)(@types/node@25.9.1)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(tailwindcss@3.4.19(tsx@4.23.15)(yaml@2.9.0)))
       next:
-        specifier: latest
+        specifier: ^16.5.3
         version: 16.5.3(@opentelemetry/api@1.9.1)(@types/node@25.9.1)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       react:
-        specifier: latest
+        specifier: ^19.2.7
         version: 19.2.7
       react-dom:
-        specifier: latest
+        specifier: ^19.2.7
         version: 19.2.7(react@19.2.7)
       sharp:
         specifier: ^0.35.6
         version: 0.35.6(@types/node@25.9.1)
       uploadthing:
-        specifier: ^7.7.4
+        specifier: 7.7.4
         version: 7.7.4(next@16.5.3(@opentelemetry/api@1.9.1)(@types/node@25.9.1)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(tailwindcss@3.4.19(tsx@4.23.15)(yaml@2.9.0))
       zod:
         specifier: ^4.6.6
         version: 4.6.6
     devDependencies:
       '@types/node':
-        specifier: latest
+        specifier: ^25.9.1
         version: 25.9.1
       '@types/react':
-        specifier: latest
+        specifier: ^19.2.16
         version: 19.2.16
       '@types/react-dom':
-        specifier: latest
+        specifier: ^19.2.3
         version: 19.2.3(@types/react@19.2.16)
       tailwindcss:
         specifier: ^3.4.17
         version: 3.4.19(tsx@4.23.15)(yaml@2.9.0)
       typescript:
-        specifier: latest
+        specifier: ^6.0.3
         version: 6.0.3
 
   packages/api:
@@ -122,7 +122,7 @@ importers:
         specifier: workspace:*
         version: link:../telemetry
       '@trpc/server':
-        specifier: latest
+        specifier: ^11.17.0
         version: 11.17.0(typescript@6.0.3)
       zod:
         specifier: ^4.6.6
@@ -132,10 +132,10 @@ importers:
         specifier: ^25.9.3
         version: 25.9.3
       typescript:
-        specifier: latest
+        specifier: ^6.0.3
         version: 6.0.3
       vitest:
-        specifier: latest
+        specifier: ^4.1.8
         version: 4.1.8(@opentelemetry/api@1.9.1)(@types/node@25.9.3)(vite@8.0.16(@types/node@25.9.3)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.0))
 
   packages/db:
@@ -144,29 +144,29 @@ importers:
         specifier: workspace:*
         version: link:../telemetry
       '@prisma/adapter-pg':
-        specifier: latest
+        specifier: ^7.8.0
         version: 7.8.0
       '@prisma/client':
-        specifier: latest
+        specifier: ^7.8.0
         version: 7.8.0(prisma@7.8.0(@types/react-dom@19.2.3(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(typescript@6.0.3))(typescript@6.0.3)
       dotenv:
-        specifier: latest
+        specifier: ^17.4.2
         version: 17.4.2
       pg:
         specifier: ^8.16.3
         version: 8.21.0
     devDependencies:
       '@types/node':
-        specifier: latest
+        specifier: ^25.9.3
         version: 25.9.3
       '@types/pg':
         specifier: ^8.16.0
         version: 8.20.0
       prisma:
-        specifier: latest
+        specifier: ^7.8.0
         version: 7.8.0(@types/react-dom@19.2.3(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(typescript@6.0.3)
       typescript:
-        specifier: latest
+        specifier: ^6.0.3
         version: 6.0.3
       vitest:
         specifier: 5.1.0
@@ -175,7 +175,7 @@ importers:
   packages/shared:
     devDependencies:
       typescript:
-        specifier: latest
+        specifier: ^6.0.3
         version: 6.0.3
 
   packages/telemetry:
@@ -218,10 +218,10 @@ importers:
         specifier: ^25.9.3
         version: 25.9.3
       typescript:
-        specifier: latest
+        specifier: ^7.0.2
         version: 7.0.2
       vitest:
-        specifier: latest
+        specifier: ^5.1.0
         version: 5.1.0(@opentelemetry/api@1.9.1)(@types/node@25.9.3)(vite@8.0.16(@types/node@25.9.3)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.0))
 
 packages:

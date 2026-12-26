@@ -20,12 +20,12 @@
     "@hcm/db": "workspace:*",
     "@hcm/shared": "workspace:*",
     "@hcm/telemetry": "workspace:*",
-    "@trpc/server": "latest",
+    "@trpc/server": "^11.17.0",
     "zod": "^4.6.6"
   },
   "devDependencies": {
     "@types/node": "^25.9.3",
-    "typescript": "latest",
-    "vitest": "latest"
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.8"
   }
 }
