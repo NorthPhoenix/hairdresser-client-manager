@@ -5,6 +5,7 @@ import androidx.compose.runtime.saveable.SaverScope
 import androidx.lifecycle.SavedStateHandle
 import com.northphoenix.hairdresserclientmanager.domain.ContactFields
 import com.northphoenix.hairdresserclientmanager.domain.CopiedContact
+import com.northphoenix.hairdresserclientmanager.state.OpenScreens
 import com.northphoenix.hairdresserclientmanager.state.SavedCalendarDay
 import com.northphoenix.hairdresserclientmanager.ui.screens.CopiedContactSaver
 import com.northphoenix.hairdresserclientmanager.ui.screens.DetailSheet
@@ -62,17 +63,34 @@ class SavedStateTest {
     }
 
     @Test
-    fun `the day is handed out once, so signing in again starts on today`() {
+    fun `after a sign-out the Stylist asked for, signing in again starts on today`() {
         val state = SavedStateHandle()
-        SavedCalendarDay(state).keep("stylist-1", day)
+        SavedCalendarDay(state).keep(OpenScreens.key("stylist-1", 0), day)
 
         val restored = state.afterAppWasKilled()
         val calendar = SavedCalendarDay(restored)
+        assertEquals(day, calendar.take(OpenScreens.key("stylist-1", 0), today))
+
+        // Signed out as asked and in again while the app keeps running: today, and today is what is kept from then on.
+        assertNull(calendar.take(OpenScreens.key("stylist-1", 1), today))
+        assertNull(SavedCalendarDay(restored.afterAppWasKilled()).take(OpenScreens.key("stylist-1", 0), today))
+
+        // Saved before a sign-out that was asked for, and Android killed the app before the next sign-in: today too.
+        assertNull(SavedCalendarDay(state.afterAppWasKilled()).take(OpenScreens.key("stylist-1", 1), today))
+    }
+
+    @Test
+    fun `after the session ended on its own, signing in again comes back on the day`() {
+        val state = SavedStateHandle()
+        val calendar = SavedCalendarDay(state)
+        calendar.keep("stylist-1", day)
         assertEquals(day, calendar.take("stylist-1", today))
 
-        // Signed out and in again while the app keeps running: today, and today is what is kept from then on.
+        // The session ended while the app kept running, and the same Stylist signed in again.
+        assertEquals(day, calendar.take("stylist-1", today))
+        // Someone else signing in instead starts on today, and the day is not kept for anyone.
+        assertNull(calendar.take("stylist-2", today))
         assertNull(calendar.take("stylist-1", today))
-        assertNull(SavedCalendarDay(restored.afterAppWasKilled()).take("stylist-1", today))
     }
 
     @Test
