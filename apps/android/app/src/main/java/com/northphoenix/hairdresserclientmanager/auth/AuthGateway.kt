@@ -134,6 +134,23 @@ private val NoAccountName: StateFlow<AccountName?> = MutableStateFlow(null)
 internal fun stateDuringSwap(provider: AuthState, held: AuthState.SignedIn?): AuthState =
     if (held != null && provider !is AuthState.SignedIn) held else provider
 
+/** How long a swap goes on trying its ticket after the first try ([ticketRetryDelay]), at most. */
+internal const val TICKET_PATIENCE_MILLIS = 45_000L
+
+/**
+ * How long a swap waits before it tries its ticket again after try [attempt] (from 0) failed,
+ * [elapsedMillis] after the first began, or null to stop. Only a ticket that may not have reached
+ * the provider ([connectionFailure]), or that it could not take just then ([status] 429 or 5xx),
+ * is tried again: 1, 2 and 4 s later, then every 8 s, for [TICKET_PATIENCE_MILLIS], well within the
+ * ticket's 5 minutes. A ticket the provider refused (used, or run out) would be refused again.
+ */
+internal fun ticketRetryDelay(attempt: Int, elapsedMillis: Long, connectionFailure: Boolean, status: Int?): Long? {
+    val worthAnother = connectionFailure || status == 429 || (status != null && status in 500..599)
+    val wait = 1_000L shl attempt.coerceIn(0, 3)
+
+    return wait.takeIf { worthAnother && elapsedMillis + it <= TICKET_PATIENCE_MILLIS }
+}
+
 /** The code of the failure of [AuthGateway.saveAccountName] when the provider refused or failed to save the name. */
 const val ACCOUNT_NAME_NOT_SAVED = "ACCOUNT_NAME_NOT_SAVED"
 

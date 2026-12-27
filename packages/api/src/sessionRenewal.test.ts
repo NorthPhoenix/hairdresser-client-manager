@@ -123,6 +123,15 @@ describe("app.renewSession", () => {
     expect(event).toMatchObject({ "auth.renewal.result": "other_user" });
   });
 
+  it("gives none for a session in which someone else is signed in as the user, so it stays an impersonation", async () => {
+    const { provider, asked } = providerWith({ ...active(30), impersonated: true });
+    const { answer, event } = await renewal(signedIn, provider);
+
+    expect(answer).toEqual({ ticket: null });
+    expect(asked.tickets).toEqual([]);
+    expect(event).toMatchObject({ "auth.renewal.result": "impersonated" });
+  });
+
   it("gives none when the token names no session, without asking Clerk", async () => {
     const { provider, asked } = providerWith(active(30));
     const { answer, event } = await renewal({ userId: "user_1", sessionId: null }, provider);
@@ -185,12 +194,14 @@ describe("the server's provider (apps/web/server/sessionRenewal.ts)", () => {
     await expect(failing(429).session("sess_1")).rejects.toMatchObject({ status: 429 });
   });
 
-  it("reads the session's user, status and start from Clerk", async () => {
+  it("reads the session's user, status, start and any impersonation from Clerk", async () => {
     const { signInProviderFrom } = await loadProvider();
-    const getSession = vi.fn().mockResolvedValue({ id: "sess_1", userId: "user_1", status: "active", createdAt: 1_000, expireAt: 2_000 });
+    const session = { id: "sess_1", userId: "user_1", status: "active", createdAt: 1_000, expireAt: 2_000, actor: null };
+    const getSession = vi.fn().mockResolvedValueOnce(session).mockResolvedValueOnce({ ...session, actor: { sub: "user_admin" } });
     const provider = signInProviderFrom(() => ({ sessions: { getSession } }));
 
-    await expect(provider.session("sess_1")).resolves.toEqual({ userId: "user_1", status: "active", createdAt: 1_000 });
+    await expect(provider.session("sess_1")).resolves.toEqual({ userId: "user_1", status: "active", createdAt: 1_000, impersonated: false });
+    await expect(provider.session("sess_1")).resolves.toMatchObject({ impersonated: true });
     expect(getSession).toHaveBeenCalledWith("sess_1");
   });
 

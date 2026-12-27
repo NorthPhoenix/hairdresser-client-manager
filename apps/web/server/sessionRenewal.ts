@@ -22,7 +22,7 @@ export function signInProviderFrom(client: () => RenewalClerk): SignInProvider {
       try {
         const session = await client().sessions.getSession(sessionId);
 
-        return { userId: session.userId, status: session.status, createdAt: session.createdAt };
+        return { userId: session.userId, status: session.status, createdAt: session.createdAt, impersonated: session.actor != null };
       } catch (error) {
         // Clerk answers 404 for a session it does not know. Anything else is a failure to ask it.
         if ((error as { status?: unknown } | null)?.status === 404) {

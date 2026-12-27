@@ -7,9 +7,12 @@ import com.northphoenix.hairdresserclientmanager.auth.AuthState
 import com.northphoenix.hairdresserclientmanager.auth.SessionInfo
 import com.northphoenix.hairdresserclientmanager.auth.SessionRenewal
 import com.northphoenix.hairdresserclientmanager.auth.SessionSwap
+import com.northphoenix.hairdresserclientmanager.auth.TICKET_PATIENCE_MILLIS
 import com.northphoenix.hairdresserclientmanager.auth.stateDuringSwap
+import com.northphoenix.hairdresserclientmanager.auth.ticketRetryDelay
 import com.northphoenix.hairdresserclientmanager.data.ApiException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.TestScope
@@ -21,6 +24,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class SessionRenewalTest {
     private val hour = 60 * 60 * 1000L
     private val now = 1_800_000_000_000L
@@ -187,5 +191,25 @@ class SessionRenewalTest {
         // No swap under way: whatever the provider says, a sign-out too.
         assertEquals(AuthState.SignedOut, stateDuringSwap(AuthState.SignedOut, held = null))
         assertEquals(signedIn, stateDuringSwap(signedIn, held = null))
+    }
+
+    @Test
+    fun `a ticket that may not have reached Clerk is tried again, sooner and then less often, within its patience`() {
+        assertEquals(listOf(1_000L, 2_000L, 4_000L, 8_000L, 8_000L), (0..4).map { ticketRetryDelay(it, elapsedMillis = 0, connectionFailure = true, status = null) })
+        // Clerk could not take it just then.
+        assertEquals(1_000L, ticketRetryDelay(0, elapsedMillis = 0, connectionFailure = false, status = 429))
+        assertEquals(2_000L, ticketRetryDelay(1, elapsedMillis = 0, connectionFailure = false, status = 503))
+        // Not past the patience, which leaves most of the ticket's 5 minutes.
+        assertEquals(8_000L, ticketRetryDelay(5, elapsedMillis = TICKET_PATIENCE_MILLIS - 8_000, connectionFailure = true, status = null))
+        assertNull(ticketRetryDelay(5, elapsedMillis = TICKET_PATIENCE_MILLIS - 7_999, connectionFailure = true, status = null))
+    }
+
+    @Test
+    fun `a ticket Clerk refused, or a sign-in that wants more than it, is not tried again`() {
+        // Used or run out.
+        assertNull(ticketRetryDelay(0, elapsedMillis = 0, connectionFailure = false, status = 400))
+        assertNull(ticketRetryDelay(0, elapsedMillis = 0, connectionFailure = false, status = 422))
+        // A sign-in that answered and is not complete: no failure at all.
+        assertNull(ticketRetryDelay(0, elapsedMillis = 0, connectionFailure = false, status = null))
     }
 }

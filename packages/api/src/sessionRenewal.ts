@@ -13,9 +13,10 @@ export const sessionRenewalMinAgeMinutes = 12 * 60;
  * Why `app.renewSession` gave no ticket: the server has no sign-in provider (`unavailable`), the
  * token names no session (`no_session_id`), the provider knows no such active session
  * (`not_active`: ended, revoked or removed since the token was made), it is someone else's
- * (`other_user`), or it is younger than [sessionRenewalMinAgeMinutes] (`too_young`).
+ * (`other_user`), someone else is signed in as the user (`impersonated`: a ticket would make that
+ * an ordinary session), or it is younger than [sessionRenewalMinAgeMinutes] (`too_young`).
  */
-export type SessionRenewalRefusal = "unavailable" | "no_session_id" | "not_active" | "other_user" | "too_young";
+export type SessionRenewalRefusal = "unavailable" | "no_session_id" | "not_active" | "other_user" | "impersonated" | "too_young";
 
 /**
  * A sign-in ticket for the user of [auth] when its session may be renewed, else null; docs/adr/0021.
@@ -53,6 +54,9 @@ export async function sessionRenewalTicket(auth: ClerkAuth & { userId: string },
     }
     if (session.userId !== auth.userId) {
       return refuse("other_user");
+    }
+    if (session.impersonated) {
+      return refuse("impersonated");
     }
 
     const ageMinutes = Math.floor((Date.now() - session.createdAt) / 60_000);

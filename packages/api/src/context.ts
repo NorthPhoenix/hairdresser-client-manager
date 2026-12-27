@@ -21,6 +21,8 @@ export type ProviderSession = {
   userId: string;
   status: string;
   createdAt: number;
+  /** Someone else is signed in as the user (Clerk's impersonation, an actor on the session). */
+  impersonated?: boolean;
 };
 
 /**

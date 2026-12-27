@@ -29,8 +29,11 @@ hcm.webBaseUrl=
 
 # Debug builds only: how old, in minutes, the sign-in session has to be before the app trades it
 # for a new one (docs/adr/0021). Defaults to 1440, a day, as in release builds. The server renews
-# only sessions 12 hours old or more (sessionRenewalMinAgeMinutes in packages/api), so a shorter
-# value is for a local server with that lowered as well.
+# only sessions 12 hours old or more (the constant sessionRenewalMinAgeMinutes in
+# packages/api/src/sessionRenewal.ts), and refuses younger ones, after which the app does not ask
+# about that session again until it starts again. So a shorter value is for apps/web run locally
+# with Clerk keys and that constant lowered in your copy; the dev backend has no Clerk and never
+# renews.
 hcm.sessionRenewAfterMinutes=
 ```
 

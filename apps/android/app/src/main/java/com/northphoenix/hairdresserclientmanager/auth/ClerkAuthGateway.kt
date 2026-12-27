@@ -1,6 +1,7 @@
 package com.northphoenix.hairdresserclientmanager.auth
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.clerk.api.Clerk
@@ -38,7 +39,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 class ClerkAuthGateway(
     private val context: Context,
     private val publishableKey: String,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
 ) : AuthGateway {
     private val startFailure = MutableStateFlow<String?>(null)
 
@@ -203,29 +204,33 @@ class ClerkAuthGateway(
             return SessionSwap.KEPT
         }
 
-        try {
-            if (Clerk.session?.id != oldSessionId) {
-                return SessionSwap.KEPT
-            }
+        val swap =
+            try {
+                if (Clerk.session?.id != oldSessionId) {
+                    return SessionSwap.KEPT
+                }
 
-            swapping.value = held
+                swapping.value = held
 
-            return try {
-                swapped(held, oldSessionId, ticket)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                when (Clerk.session?.id) {
-                    null -> SessionSwap.SIGNED_OUT
-                    oldSessionId -> SessionSwap.KEPT
-                    else -> SessionSwap.SWAPPED
+                try {
+                    // Requests wait for the swap: however Clerk's servers answer, it ends.
+                    withTimeoutOrNull(SWAP_LIMIT_MILLIS) { swapped(held, oldSessionId, ticket) } ?: endedAs(oldSessionId)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    endedAs(oldSessionId)
+                } finally {
+                    swapping.value = null
                 }
             } finally {
-                swapping.value = null
+                sessionChange.unlock()
             }
-        } finally {
-            sessionChange.unlock()
+
+        if (swap == SessionSwap.SWAPPED) {
+            watchForOldSession(held, oldSessionId)
         }
+
+        return swap
     }
 
     private suspend fun swapped(held: AuthState.SignedIn, oldSessionId: String, ticket: String): SessionSwap {
@@ -233,26 +238,43 @@ class ClerkAuthGateway(
         // starts. Ended by its id, which keeps this device's Clerk client: a sign-out of everyone
         // would start a new one.
         if (Clerk.auth.signOut(oldSessionId) is ClerkResult.Failure<*>) {
-            return if (Clerk.session != null) SessionSwap.KEPT else SessionSwap.SIGNED_OUT
+            // Clerk's servers may have removed it though the answer did not come back.
+            Clerk.refreshClient()
+
+            if (Clerk.session != null) {
+                return endedAs(oldSessionId)
+            }
         }
 
-        repeat(TICKET_ATTEMPTS) { attempt ->
-            if (attempt > 0) {
-                delay(TICKET_RETRY_MILLIS * attempt)
-            }
+        val began = SystemClock.elapsedRealtime()
+        var attempt = 0
 
+        while (true) {
             val result = askingAgainWhenDropped { Clerk.auth.signInWithTicket(ticket) }
             val signedIn = result.successOrNull()
 
-            when {
-                signedIn?.status == SignIn.Status.COMPLETE -> return started(held, signedIn.createdSessionId)
-                // Clerk refused the ticket (used, or run out), or wants more than it: another try
-                // would not sign in either. Only a ticket that did not reach Clerk is tried again.
-                signedIn != null || (result as? ClerkResult.Failure<*>)?.throwable?.isConnectionFailure() != true -> return SessionSwap.SIGNED_OUT
+            if (signedIn?.status == SignIn.Status.COMPLETE) {
+                return started(held, signedIn.createdSessionId)
             }
+
+            val failure = result as? ClerkResult.Failure<*>
+            val wait =
+                ticketRetryDelay(
+                    attempt = attempt++,
+                    elapsedMillis = SystemClock.elapsedRealtime() - began,
+                    // A sign-in that answered and is not complete wants more than the ticket.
+                    connectionFailure = signedIn == null && failure?.throwable?.isConnectionFailure() == true,
+                    status = failure?.code,
+                ) ?: break
+
+            delay(wait)
         }
 
-        return SessionSwap.SIGNED_OUT
+        // The sign-in may have been made though its answer did not come back (another try then
+        // finds the ticket used): Clerk's servers know.
+        Clerk.refreshClient()
+
+        return if (Clerk.session != null && Clerk.user?.id == held.userId) started(held, Clerk.session?.id) else SessionSwap.SIGNED_OUT
     }
 
     /** Waits for Clerk to report the session the ticket started, as signed in for [held]'s account. */
@@ -265,16 +287,40 @@ class ClerkAuthGateway(
             combine(Clerk.isAuthFlowCompleteFlow, Clerk.userFlow) { complete, user -> complete && user?.id == held.userId }.first { it }
         }
 
-        if (reported != true && Clerk.session == null) {
-            return SessionSwap.SIGNED_OUT
+        return if (reported == true || Clerk.session != null) SessionSwap.SWAPPED else SessionSwap.SIGNED_OUT
+    }
+
+    /** What a swap that could not finish left: the old session, a new one, or none. */
+    private fun endedAs(oldSessionId: String): SessionSwap =
+        when (Clerk.session?.id) {
+            null -> SessionSwap.SIGNED_OUT
+            oldSessionId -> SessionSwap.KEPT
+            else -> SessionSwap.SWAPPED
         }
 
-        // Clerk takes the client from every answer it gets, also from one to a request that went
-        // out before the swap (its own refresh at a return to the app), which still has the old
-        // session. Asked once more now, so that the client it takes last is one with the new session.
-        Clerk.refreshClient()
-
-        return SessionSwap.SWAPPED
+    /**
+     * Clerk takes the client from every answer it gets, also from a late one to its own refresh at
+     * the return to the app, which went out before the swap and still has the old session. Its next
+     * token for that session would find it removed and sign the Stylist out. So for as long as that
+     * refresh can take, the old session coming back is put right with the client as Clerk's servers
+     * have it, while the app holds on to the sign-in as during the swap.
+     */
+    private fun watchForOldSession(held: AuthState.SignedIn, oldSessionId: String) {
+        scope.launch {
+            withTimeoutOrNull(OLD_SESSION_WATCH_MILLIS) {
+                Clerk.sessionFlow.collect { session ->
+                    if (session?.id == oldSessionId && sessionChange.tryLock()) {
+                        try {
+                            swapping.value = held
+                            Clerk.refreshClient()
+                        } finally {
+                            swapping.value = null
+                            sessionChange.unlock()
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private suspend fun untilSwapped() {
@@ -287,11 +333,14 @@ class ClerkAuthGateway(
     }
 
     private companion object {
-        // A ticket that did not reach Clerk is tried again twice, 1 and 2 s later: well within its 5 minutes.
-        const val TICKET_ATTEMPTS = 3
-        const val TICKET_RETRY_MILLIS = 1_000L
+        // The longest a swap holds the app's requests. Under a minute on a connection that is down,
+        // within the ticket's 5 minutes, after which the requests go on as they would have.
+        const val SWAP_LIMIT_MILLIS = 60_000L
 
         // How long Clerk takes to report the new session, at most, before the swap counts it as started anyway.
         const val SESSION_WAIT_MILLIS = 10_000L
+
+        // Clerk's refresh at a return gives up after 30 s.
+        const val OLD_SESSION_WATCH_MILLIS = 35_000L
     }
 }
