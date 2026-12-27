@@ -2376,15 +2376,17 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
      * Saves an edit of a Service: its name, its price and its note, all three as the form has
      * them, and the variant it is switched to, if any (see [ServiceEdit]). Its Client, its Color
      * Formulas and its place among the Services stay. A switch changes which items the Stylist uses
-     * most, and a new name of a Service with a Color Formula the names the formula offer learns
-     * from, so then the menu is read again with the Appointment, as after an add.
+     * most, and a new name can change the names of the Services with a Color Formula, which the
+     * formula offer learns from: after either the menu is read again with the Appointment, as
+     * after an add.
      */
     fun updateService(appointmentId: String, serviceId: String, edit: ServiceEdit.Values, onSuccess: () -> Unit) {
+        // A Service with a Color Formula is also learned by its name (see
+        // [com.northphoenix.hairdresserclientmanager.domain.ColorFormulaOffer]), so its rename changes what the menu
+        // read says. Any rename counts: whether the Service has a formula by the time the server renames it is not
+        // known here (a formula delete may still be on its way), nor is a Service that is not on screen any more.
         val service = shownAppointment(appointmentId)?.services?.firstOrNull { it.id == serviceId }
-        // A Service with a Color Formula is also learned by its name (see [ColorFormulaOffer]), so renaming one changes
-        // what the menu read says too. One that is not on screen any more might be such a Service.
-        val renamesFormula = service == null || (service.colorFormulas.isNotEmpty() && service.name != edit.name)
-        val countsChange = edit.menuItemId != null || renamesFormula
+        val countsChange = edit.menuItemId != null || service?.name != edit.name
 
         actOnAppointment(
             appointmentId,
@@ -2475,12 +2477,14 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
         }
 
     /**
-     * Services of the Appointment [appointmentId] were added, deleted or switched to another menu
-     * item, or a Color Formula of one was added, edited or deleted, or may have been: besides the
-     * Appointment, what the Service Menu read counts is out of date: how often each item was used,
-     * how often with a formula, and the names of the Services that have one. The Add Service
-     * sheet's «Часто у вас» and the formula offer on the next Service learn from them (see
-     * [com.northphoenix.hairdresserclientmanager.domain.MenuPicker.frequent], [ColorFormulaOffer]).
+     * Services of the Appointment [appointmentId] were added, copied in, deleted (also with the
+     * Appointment), renamed or switched to another menu item, or a Color Formula of one was added,
+     * edited or deleted, or may have been: besides the Appointment, what the Service Menu read
+     * counts is out of date: how often each item was used and how often with a formula, and the
+     * names of the Services that have one (`serviceMenu.formulaNames`, marked with the menu). The
+     * Add Service sheet's «Часто у вас» and the formula offer on the next Service learn from them
+     * (see [com.northphoenix.hairdresserclientmanager.domain.MenuPicker.frequent],
+     * [com.northphoenix.hairdresserclientmanager.domain.ColorFormulaOffer]).
      */
     private fun menuUsageChanged(appointmentId: String) {
         readChanges.changed(appointmentId)

@@ -23,7 +23,7 @@ internal class ServiceMenuReads(
     /**
      * The names of the Services that have a Color Formula (`serviceMenu.formulaNames`), as typed:
      * what [com.northphoenix.hairdresserclientmanager.domain.ColorFormulaOffer] learns a Service
-     * without a menu item from. A change to a Color Formula marks it like the menu ([changed]).
+     * without a menu item from. It is marked with the menu ([changed]).
      */
     val formulaNames = ReadCache(scope, changes, LIMITS, about = { _, _ -> listOf(MENU) }, fetch = fetchFormulaNames)
 
@@ -64,8 +64,8 @@ internal class ServiceMenuReads(
 
     /**
      * Marks that the server has saved or deleted a Service Menu Item, or may have; or changed what
-     * the menu's read counts: a Service of an item added, deleted or switched, a Color Formula
-     * saved or deleted, a Service with one renamed.
+     * the menu read or [formulaNames] counts: Services added, copied in, deleted (also with their
+     * Appointment or Client), renamed or switched to another item, a Color Formula saved or deleted.
      */
     fun changed() = changes.changed(MENU)
 
