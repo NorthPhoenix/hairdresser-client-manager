@@ -20,18 +20,17 @@ import com.northphoenix.hairdresserclientmanager.data.isConnectionFailure
 import com.northphoenix.hairdresserclientmanager.ui.screens.SignInScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Email/password Stylist auth through Clerk (ADR 0004). The sign-in screens are the app's own: see [SignInFlow]. */
@@ -46,12 +45,8 @@ class ClerkAuthGateway(
         start()
     }
 
-    // The sign-in from before a swap of the session (swapSession), while it is under way.
-    private val swapping = MutableStateFlow<AuthState.SignedIn?>(null)
-
-    // A sign-out and a swap, one at a time: a swap that began while a sign-out was on its way would
-    // sign in again after it.
-    private val sessionChange = Mutex()
+    // Swaps of the session (swapSession) and sign-outs, one at a time, and the sign-in held meanwhile.
+    private val swaps = SessionSwaps(ClerkSessionCalls, scope)
 
     override val state: StateFlow<AuthState> =
         combine(
@@ -74,13 +69,13 @@ class ClerkAuthGateway(
                     AuthState.SignedIn(userId = user.id, email = user.primaryEmailAddress?.emailAddress.orEmpty())
                 else -> AuthState.SignedOut
             }
-        }.combine(swapping, ::stateDuringSwap)
+        }.combine(swaps.held, ::stateDuringSwap)
             .stateIn(scope, SharingStarted.Eagerly, AuthState.Loading)
 
     // Clerk keeps its copy of the user up to date from every answer it gets, the answer to a saved name among them.
     // During a swap Clerk has no user for a moment: the name stays, as the sign-in does (stateDuringSwap).
     override val accountName: StateFlow<AccountName?> =
-        combine(Clerk.userFlow, swapping) { user, held -> user to held }
+        combine(Clerk.userFlow, swaps.held) { user, held -> user to held }
             .scan(null as AccountName?) { last, (user, held) ->
                 when {
                     user != null -> AccountName(user.firstName.orEmpty(), user.lastName.orEmpty())
@@ -139,10 +134,7 @@ class ClerkAuthGateway(
     }
 
     // Not in the middle of a swap, whose new session would come after the sign-out and stay.
-    override suspend fun signOut() = sessionChange.withLock {
-        // What a sign-out leaves is not put right.
-        watch?.cancel()
-
+    override suspend fun signOut() = swaps.signingOut {
         val thrown =
             try {
                 Clerk.auth.signOut()
@@ -201,119 +193,60 @@ class ClerkAuthGateway(
     override suspend fun swapSession(oldSessionId: String, ticket: String): SessionSwap {
         val held = state.value as? AuthState.SignedIn ?: return SessionSwap.KEPT
 
-        // Not during a sign-out or another swap, and only of the session there is.
-        if (!sessionChange.tryLock()) {
-            return SessionSwap.KEPT
-        }
+        return swaps.swap(held, oldSessionId, ticket)
+    }
 
-        val swap =
-            try {
-                if (Clerk.session?.id != oldSessionId) {
-                    return SessionSwap.KEPT
-                }
+    private suspend fun untilSwapped() = swaps.untilSwapped()
 
-                swapping.value = held
+    /** Clerk, for the swaps of the session ([SessionSwaps]). */
+    private object ClerkSessionCalls : SessionCalls {
+        override fun sessionId(): String? = Clerk.session?.id
 
+        override fun sessionIds(): Flow<String?> = Clerk.sessionFlow.map { it?.id }
+
+        override fun userId(): String? = Clerk.user?.id
+
+        // Ended by its id, which keeps this device's Clerk client: a sign-out of everyone would start a new one.
+        override suspend fun remove(sessionId: String): Boolean = Clerk.auth.signOut(sessionId) !is ClerkResult.Failure<*>
+
+        override suspend fun signInWithTicket(ticket: String): TicketSignIn {
+            val result =
                 try {
-                    swapper.swap(held, oldSessionId, ticket)
-                } finally {
-                    swapping.value = null
+                    askingAgainWhenDropped { Clerk.auth.signInWithTicket(ticket) }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: ApiException) {
+                    // Dropped twice by Clerk: whether it reached its servers is not known.
+                    return TicketSignIn.Failed(connectionFailure = true, status = null)
                 }
-            } finally {
-                sessionChange.unlock()
-            }
+            val signIn = result.successOrNull()
+            val failure = result as? ClerkResult.Failure<*>
 
-        if (swap == SessionSwap.SWAPPED) {
-            watchClient(held, Clerk.session?.id)
+            return when {
+                signIn?.status == SignIn.Status.COMPLETE -> TicketSignIn.Complete(signIn.createdSessionId)
+                signIn != null -> TicketSignIn.NotComplete
+                else -> TicketSignIn.Failed(connectionFailure = failure?.throwable?.isConnectionFailure() == true, status = failure?.code)
+            }
         }
 
-        return swap
-    }
+        override suspend fun activate(sessionId: String) {
+            Clerk.auth.setActive(sessionId)
+        }
 
-    private val swapper =
-        SessionSwapper(
-            object : SessionCalls {
-                override fun sessionId(): String? = Clerk.session?.id
+        override suspend fun reportedSignedIn(userId: String): Boolean =
+            withTimeoutOrNull(SESSION_WAIT_MILLIS) {
+                combine(Clerk.isAuthFlowCompleteFlow, Clerk.userFlow) { complete, user -> complete && user?.id == userId }.first { it }
+            } == true
 
-                override fun userId(): String? = Clerk.user?.id
-
-                // Ended by its id, which keeps this device's Clerk client: a sign-out of everyone would start a new one.
-                override suspend fun remove(sessionId: String): Boolean = Clerk.auth.signOut(sessionId) !is ClerkResult.Failure<*>
-
-                override suspend fun signInWithTicket(ticket: String): TicketSignIn {
-                    val result =
-                        try {
-                            askingAgainWhenDropped { Clerk.auth.signInWithTicket(ticket) }
-                        } catch (error: CancellationException) {
-                            throw error
-                        } catch (_: ApiException) {
-                            // Dropped twice by Clerk: whether it reached its servers is not known.
-                            return TicketSignIn.Failed(connectionFailure = true, status = null)
-                        }
-                    val signIn = result.successOrNull()
-                    val failure = result as? ClerkResult.Failure<*>
-
-                    return when {
-                        signIn?.status == SignIn.Status.COMPLETE -> TicketSignIn.Complete(signIn.createdSessionId)
-                        signIn != null -> TicketSignIn.NotComplete
-                        else -> TicketSignIn.Failed(connectionFailure = failure?.throwable?.isConnectionFailure() == true, status = failure?.code)
-                    }
-                }
-
-                override suspend fun activate(sessionId: String) {
-                    Clerk.auth.setActive(sessionId)
-                }
-
-                override suspend fun reportedSignedIn(userId: String): Boolean =
-                    withTimeoutOrNull(SESSION_WAIT_MILLIS) {
-                        combine(Clerk.isAuthFlowCompleteFlow, Clerk.userFlow) { complete, user -> complete && user?.id == userId }.first { it }
-                    } == true
-
-                override suspend fun refreshClient() {
-                    try {
-                        Clerk.refreshClient()
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (_: Exception) {
-                        // Not reached: the client stays as the device has it.
-                    }
-                }
-            },
-        )
-
-    // The watch after the last swap (watchClient), until it ends or a sign-out stops it.
-    private var watch: Job? = null
-
-    /**
-     * Clerk takes the client from every answer it gets, also from a late one to a refresh that went
-     * out before or during the swap (its own at a return to the app, or when the connection comes
-     * back), which has the old session or none. Its next token for the old session would find it
-     * removed and sign the Stylist out. So for as long as such a refresh can take, any session but
-     * [newSessionId] is put right with the client as Clerk's servers have it, while the app holds on
-     * to the sign-in as during the swap.
-     */
-    private fun watchClient(held: AuthState.SignedIn, newSessionId: String?) {
-        watch?.cancel()
-        watch =
-            scope.launch {
-                withTimeoutOrNull(CLIENT_WATCH_MILLIS) {
-                    Clerk.sessionFlow.collect { session ->
-                        if (session?.id != newSessionId && sessionChange.tryLock()) {
-                            try {
-                                swapping.value = held
-                                withTimeoutOrNull(SessionSwapper.FINAL_REFRESH_MILLIS) { Clerk.refreshClient() }
-                            } finally {
-                                swapping.value = null
-                                sessionChange.unlock()
-                            }
-                        }
-                    }
-                }
+        override suspend fun refreshClient() {
+            try {
+                Clerk.refreshClient()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // Not reached, or Clerk not started: the client stays as the device has it.
             }
-    }
-
-    private suspend fun untilSwapped() {
-        swapping.first { it == null }
+        }
     }
 
     @Composable
@@ -324,8 +257,5 @@ class ClerkAuthGateway(
     private companion object {
         // How long Clerk takes to report the new session, at most, before the swap counts it as started anyway.
         const val SESSION_WAIT_MILLIS = 10_000L
-
-        // Clerk's refresh gives up after 30 s.
-        const val CLIENT_WATCH_MILLIS = 35_000L
     }
 }

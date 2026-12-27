@@ -60,6 +60,9 @@ function handler(request: Request) {
     endpoint: "/api/trpc",
     req: request,
     router: appRouter,
+    // One procedure per request: the app sends no batches, and a batch would be one wide event for
+    // many calls (several sign-in tickets from app.renewSession, say, under one auth.renewal.result).
+    allowBatching: false,
     createContext: () =>
       createTRPCContext({
         auth: async () => {

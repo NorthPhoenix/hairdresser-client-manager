@@ -305,7 +305,12 @@ export async function signedIn(request: Request, client: () => SignInChecker = c
     if (userId !== null) {
       // Read inside the telemetry's own guard: nothing in it may turn a sign-in into a refusal.
       annotate(() => sessionFields(auth));
-      sessionId = sessionFields(auth)["auth.session_id"] ?? null;
+
+      try {
+        sessionId = sessionFields(auth)["auth.session_id"] ?? null;
+      } catch {
+        // As in the telemetry's guard: what it cannot read makes no refusal, only no renewal.
+      }
     } else {
       // Clerk's code for why the request is not signed in (a missing, expired or refused token).
       // A session Clerk has not let in yet (one with a task to do first) is signed in to Clerk
