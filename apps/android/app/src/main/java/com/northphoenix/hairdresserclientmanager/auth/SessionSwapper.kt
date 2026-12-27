@@ -37,8 +37,8 @@ internal interface SessionCalls {
     /** Waits, for a few seconds at most, for the provider to report [userId] signed in: whether it did. */
     suspend fun reportedSignedIn(userId: String): Boolean
 
-    /** Takes the client (the device's sessions) as the provider's servers have it now. Throws nothing but a cancellation. */
-    suspend fun refreshClient()
+    /** Takes the client (the device's sessions) as the provider's servers have it now: whether they answered. Throws nothing but a cancellation. */
+    suspend fun refreshClient(): Boolean
 }
 
 /** What came of signing in with a ticket. */
@@ -84,10 +84,9 @@ internal class SessionSwapper(
 
     private suspend fun swapped(held: AuthState.SignedIn, oldSessionId: String, ticket: String): SwapResult {
         if (!calls.remove(oldSessionId)) {
-            // The provider's servers may have removed it though the answer did not come back.
-            calls.refreshClient()
-
-            if (calls.sessionId() != null) {
+            // The provider's servers may have removed it though the answer did not come back: kept
+            // only when they answer that they have it (else, by the device, when they never do).
+            if (!refreshed() || calls.sessionId() != null) {
                 return onDevice(oldSessionId)
             }
         }
@@ -106,7 +105,7 @@ internal class SessionSwapper(
 
         // The sign-in may have been made though its answer did not come back (another try then
         // finds the ticket used): the provider's servers know.
-        calls.refreshClient()
+        refreshed()
 
         val sessionId = calls.sessionId()
 
@@ -128,6 +127,18 @@ internal class SessionSwapper(
         calls.reportedSignedIn(held.userId)
 
         return if (newSessionId != null) SwapResult(SessionSwap.SWAPPED, newSessionId) else onDevice(oldSessionId)
+    }
+
+    /** Refreshes the client until the provider's servers answer, tried again as a ticket is ([ticketRetryDelay]): whether they did. */
+    private suspend fun refreshed(): Boolean {
+        val began = elapsedRealtime()
+        var attempt = 0
+
+        while (!calls.refreshClient()) {
+            delay(ticketRetryDelay(attempt++, elapsedRealtime() - began, connectionFailure = true, status = null) ?: return false)
+        }
+
+        return true
     }
 
     /** What a swap that could not finish left, by the client as the provider's servers have it when they answer in time. */
@@ -198,7 +209,14 @@ internal class SessionSwaps(
 
             val result =
                 try {
-                    swapper.swap(signedIn, oldSessionId, ticket)
+                    swapper.swap(signedIn, oldSessionId, ticket).also { result ->
+                        // Swapped, but the device is not on the new session (the answer to its
+                        // activation was lost, or a late answer brought back the old one): put right
+                        // before the app sees it.
+                        if (result.swap == SessionSwap.SWAPPED && calls.sessionId() != result.newSessionId) {
+                            withTimeoutOrNull(SessionSwapper.FINAL_REFRESH_MILLIS) { calls.refreshClient() }
+                        }
+                    }
                 } finally {
                     holding.value = null
                 }

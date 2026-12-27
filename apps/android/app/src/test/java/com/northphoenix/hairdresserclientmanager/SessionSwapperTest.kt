@@ -1,5 +1,6 @@
 package com.northphoenix.hairdresserclientmanager
 
+import com.clerk.api.network.serialization.ClerkResult
 import com.northphoenix.hairdresserclientmanager.auth.AuthState
 import com.northphoenix.hairdresserclientmanager.auth.SessionCalls
 import com.northphoenix.hairdresserclientmanager.auth.SessionSwap
@@ -7,6 +8,7 @@ import com.northphoenix.hairdresserclientmanager.auth.SessionSwapper
 import com.northphoenix.hairdresserclientmanager.auth.SessionSwaps
 import com.northphoenix.hairdresserclientmanager.auth.SwapResult
 import com.northphoenix.hairdresserclientmanager.auth.TicketSignIn
+import com.northphoenix.hairdresserclientmanager.auth.ticketSignInFailed
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -19,11 +21,15 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 
 /** The swap of a session for a renewed one (docs/adr/0021), and the swaps and sign-outs around it, against a provider that answers as each test says. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -50,6 +56,10 @@ class SessionSwapperTest {
         val calls = mutableListOf<String>()
         var duringRefresh: () -> Unit = {}
 
+        // Refreshes Clerk's servers do not answer before they do again; whether an activation reaches the device.
+        var refreshesUnanswered = 0
+        var activates = true
+
         override fun sessionId(): String? = session
 
         override fun sessionIds(): StateFlow<String?> = sessions
@@ -68,15 +78,22 @@ class SessionSwapperTest {
 
         override suspend fun activate(sessionId: String) {
             calls += "activate $sessionId"
-            session = sessionId
+            if (activates) {
+                session = sessionId
+            }
         }
 
         override suspend fun reportedSignedIn(userId: String): Boolean = session != null && user == userId
 
-        override suspend fun refreshClient() {
+        override suspend fun refreshClient(): Boolean {
             calls += "refresh"
             duringRefresh()
+            if (refreshesUnanswered > 0) {
+                refreshesUnanswered--
+                return false
+            }
             session = serverSession
+            return true
         }
 
         /** The ticket signs in, with Clerk's servers and the device on the new session. */
@@ -135,6 +152,32 @@ class SessionSwapperTest {
 
             assertEquals(SessionSwap.SWAPPED, swapper(provider).swap(held, "sess_old", "sit_1").swap)
             assertEquals(listOf("remove sess_old", "refresh", "ticket sit_1"), provider.calls)
+        }
+
+    @Test
+    fun `a removal whose answer was lost while the connection was down is decided once Clerk answers`() =
+        runTest {
+            val provider = Provider()
+            provider.removal = { false }
+            provider.refreshesUnanswered = 2
+            provider.signIns += { provider.signsIn() }
+
+            assertEquals(SessionSwap.SWAPPED, swapper(provider).swap(held, "sess_old", "sit_1").swap)
+            assertEquals(listOf("remove sess_old", "refresh", "refresh", "refresh", "ticket sit_1"), provider.calls)
+            // 1 s, then 2 s.
+            assertEquals(3_000L, currentTime)
+        }
+
+    @Test
+    fun `a removal with no answer and no connection after it keeps the old session, by the device`() =
+        runTest {
+            val provider = Provider()
+            provider.removal = { false }
+            provider.refreshesUnanswered = Int.MAX_VALUE
+
+            assertEquals(SessionSwap.KEPT, swapper(provider).swap(held, "sess_old", "sit_1").swap)
+            assertFalse(provider.calls.any { it.startsWith("ticket") })
+            assertTrue(currentTime <= SessionSwapper.SWAP_LIMIT_MILLIS)
         }
 
     @Test
@@ -343,6 +386,22 @@ class SessionSwapperTest {
         }
 
     @Test
+    fun `a new session the device did not take is put right before the sign-in is let go`() =
+        runTest {
+            val provider = Provider()
+            // Signed in at Clerk's servers; the answer to the activation is lost.
+            provider.activates = false
+            provider.signIns += { provider.serverSession = "sess_new"; TicketSignIn.Complete("sess_new") }
+            val swaps = swaps(provider)
+            var heldMeanwhile: AuthState.SignedIn? = null
+            provider.duringRefresh = { heldMeanwhile = swaps.held.value }
+
+            assertEquals(SessionSwap.SWAPPED, swaps.swap(held, "sess_old", "sit_1"))
+            assertEquals(held, heldMeanwhile)
+            assertEquals("sess_new", provider.session)
+        }
+
+    @Test
     fun `the watch ends once Clerk's own refresh would have given up`() =
         runTest {
             val provider = Provider()
@@ -357,4 +416,27 @@ class SessionSwapperTest {
 
             assertEquals(emptyList<String>(), provider.calls)
         }
+
+    // --- Clerk's answers to a ticket ---
+
+    @Test
+    fun `an error page Clerk could not read keeps its status, so the ticket is tried again`() {
+        val page =
+            Response.Builder()
+                .request(Request.Builder().url("https://clerk.example.com/v1/client/sign_ins").build())
+                .protocol(Protocol.HTTP_1_1)
+                .code(503)
+                .message("Service Unavailable")
+                .build()
+        val failure = ClerkResult.Failure<String>(error = null, throwable = IllegalStateException("not JSON"), tags = mapOf(Response::class to page))
+
+        assertEquals(TicketSignIn.Failed(connectionFailure = false, status = 503), ticketSignInFailed(failure))
+    }
+
+    @Test
+    fun `Clerk's refusals and a connection that failed are told apart`() {
+        assertEquals(TicketSignIn.Failed(connectionFailure = false, status = 422), ticketSignInFailed(ClerkResult.Failure<String>(error = null, code = 422)))
+        assertEquals(TicketSignIn.Failed(connectionFailure = true, status = null), ticketSignInFailed(ClerkResult.Failure<String>(error = null, throwable = IOException("down"))))
+        assertEquals(TicketSignIn.Failed(connectionFailure = false, status = null), ticketSignInFailed(null))
+    }
 }

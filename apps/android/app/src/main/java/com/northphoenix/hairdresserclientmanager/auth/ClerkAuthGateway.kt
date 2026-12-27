@@ -225,7 +225,7 @@ class ClerkAuthGateway(
             return when {
                 signIn?.status == SignIn.Status.COMPLETE -> TicketSignIn.Complete(signIn.createdSessionId)
                 signIn != null -> TicketSignIn.NotComplete
-                else -> TicketSignIn.Failed(connectionFailure = failure?.throwable?.isConnectionFailure() == true, status = failure?.code)
+                else -> ticketSignInFailed(failure)
             }
         }
 
@@ -238,15 +238,15 @@ class ClerkAuthGateway(
                 combine(Clerk.isAuthFlowCompleteFlow, Clerk.userFlow) { complete, user -> complete && user?.id == userId }.first { it }
             } == true
 
-        override suspend fun refreshClient() {
+        override suspend fun refreshClient(): Boolean =
             try {
-                Clerk.refreshClient()
+                Clerk.refreshClient() is ClerkResult.Success<*>
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
                 // Not reached, or Clerk not started: the client stays as the device has it.
+                false
             }
-        }
     }
 
     @Composable
@@ -259,3 +259,14 @@ class ClerkAuthGateway(
         const val SESSION_WAIT_MILLIS = 10_000L
     }
 }
+
+/**
+ * A ticket sign-in Clerk did not answer with a sign-in. The status is that of Clerk's answer, also
+ * of one whose body Clerk could not read: an error page from the servers in front of Clerk (502,
+ * 503) comes with no [ClerkResult.Failure.code], only the response in its tags.
+ */
+internal fun ticketSignInFailed(failure: ClerkResult.Failure<*>?): TicketSignIn.Failed =
+    TicketSignIn.Failed(
+        connectionFailure = failure?.throwable?.isConnectionFailure() == true,
+        status = failure?.code ?: (failure?.tags?.get(okhttp3.Response::class) as? okhttp3.Response)?.code,
+    )

@@ -136,7 +136,7 @@ private val NoAccountName: StateFlow<AccountName?> = MutableStateFlow(null)
 internal fun stateDuringSwap(provider: AuthState, held: AuthState.SignedIn?): AuthState =
     if (held != null && provider !is AuthState.SignedIn) held else provider
 
-/** How long a swap goes on trying its ticket after the first try ([ticketRetryDelay]), at most. */
+/** How long a swap goes on trying its ticket after the first try ([ticketRetryDelay]), or asking for the client, at most: within [SessionSwapper.SWAP_LIMIT_MILLIS]. */
 internal const val TICKET_PATIENCE_MILLIS = 45_000L
 
 /**
