@@ -673,5 +673,18 @@
         "After a break, Appointments load faster, by up to a second"
       ]
     }
+  },
+  {
+    "versionCode": 48,
+    "versionName": "1.46.0",
+    "date": "2026-12-26",
+    "notes": {
+      "ru": [
+        "Список «Часто у вас» при добавлении услуг теперь сразу учитывает удалённые и скопированные услуги и удалённые записи, без обновления экрана"
+      ],
+      "en": [
+        "The \"Often used\" row when adding Services now counts deleted and copied Services and deleted Appointments right away, without a refresh"
+      ]
+    }
   }
 ]
