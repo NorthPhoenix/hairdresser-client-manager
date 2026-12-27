@@ -50,21 +50,22 @@ class SessionRenewalTest {
         override fun SignInContent(modifier: Modifier) {}
     }
 
-    private fun TestScope.renewal(gateway: Gateway, ticket: suspend () -> String?) = SessionRenewal(gateway, ticket, this, renewAfterMillis = 24 * hour, now = { now })
+    private fun TestScope.renewal(gateway: Gateway, ticket: suspend (clientId: String) -> String?) = SessionRenewal(gateway, ticket, this, renewAfterMillis = 24 * hour, now = { now })
 
-    private fun sessionOf(ageHours: Long, id: String = "sess_1") = SessionInfo(id, now - ageHours * hour)
+    private fun sessionOf(ageHours: Long, id: String = "sess_1", clientId: String? = "client_1") = SessionInfo(id, now - ageHours * hour, clientId)
 
     @Test
     fun `a session a day old is traded for a new one with the server's ticket`() =
         runTest {
             val gateway = Gateway(sessionOf(24))
-            var asked = 0
-            val renewal = renewal(gateway) { asked++; "sit_1" }
+            val asked = mutableListOf<String>()
+            val renewal = renewal(gateway) { clientId -> asked += clientId; "sit_1" }
 
             assertNotNull(renewal.renewIfDue())
             advanceUntilIdle()
 
-            assertEquals(1, asked)
+            // For the session on this device's client.
+            assertEquals(listOf("client_1"), asked)
             assertEquals(listOf("sess_1" to "sit_1"), gateway.swaps)
             assertEquals(SessionRenewal.Outcome.RENEWED, renewal.lastOutcome)
         }
@@ -88,6 +89,16 @@ class SessionRenewalTest {
             var asked = 0
 
             assertNull(renewal(Gateway(session = null)) { asked++; "sit_1" }.renewIfDue())
+            assertEquals(0, asked)
+        }
+
+    @Test
+    fun `nothing is asked while Clerk has not said which client the session is on`() =
+        runTest {
+            var asked = 0
+
+            assertNull(renewal(Gateway(sessionOf(30, clientId = null))) { asked++; "sit_1" }.renewIfDue())
+            advanceUntilIdle()
             assertEquals(0, asked)
         }
 

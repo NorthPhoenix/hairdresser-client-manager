@@ -4,6 +4,11 @@ import { sessionRenewalTicket } from "../sessionRenewal";
 import { annotate } from "@hcm/telemetry";
 import { createTRPCRouter, protectedProcedure, publicProcedure, stylistProcedure } from "../trpc";
 
+const renewSessionInput = z.object({
+  // The Clerk client (`client_…`) of the device that asks: a ticket is given only for a session on it.
+  clientId: z.string().max(100).optional()
+});
+
 const releasesInput = z
   .object({
     // Only the releases newer than this version code. Left out: every release.
@@ -146,7 +151,7 @@ export const appReleaseRouter = createTRPCRouter({
    * session 7 days after its sign-in, however much it is used. `ticket` is null when the session
    * may not be renewed (see `sessionRenewalTicket`); the app then keeps the session it has.
    */
-  renewSession: protectedProcedure.mutation(async ({ ctx }) => ({
-    ticket: await sessionRenewalTicket(ctx.clerkAuth, ctx.signInProvider)
+  renewSession: protectedProcedure.input(renewSessionInput).mutation(async ({ ctx, input }) => ({
+    ticket: await sessionRenewalTicket(ctx.clerkAuth, ctx.signInProvider, input.clientId)
   }))
 });

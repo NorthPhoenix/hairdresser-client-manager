@@ -12,7 +12,8 @@ import kotlinx.coroutines.launch
  * used; a renewed session has 7 days of its own. A Stylist who does not open the app for about a
  * week signs in again, as before.
  *
- * The server gives the ticket (`app.renewSession` through [ticket]), and the gateway trades the
+ * The server gives the ticket (`app.renewSession` through [ticket], for the session on this
+ * device's client, which it names), and the gateway trades the
  * session for it ([AuthGateway.swapSession]); nothing on screen changes. A renewal that cannot be
  * done now (no answer, a refusal) leaves the session as it is: the next start or return asks again,
  * except about a session the server refused, which the phone's clock may think older than it is.
@@ -22,7 +23,7 @@ import kotlinx.coroutines.launch
  */
 class SessionRenewal(
     private val auth: AuthGateway,
-    private val ticket: suspend () -> String?,
+    private val ticket: suspend (clientId: String) -> String?,
     private val scope: CoroutineScope,
     private val renewAfterMillis: Long = DAY_MILLIS,
     private val now: () -> Long = System::currentTimeMillis,
@@ -41,18 +42,20 @@ class SessionRenewal(
         }
 
         val session = auth.session() ?: return null
+        // The server gives a ticket only for a session on the client that asks.
+        val clientId = session.clientId ?: return null
 
         if (session.id == refusedSessionId || now() - session.createdAtMillis < renewAfterMillis) {
             return null
         }
 
-        return scope.launch { lastOutcome = renew(session) }.also { running = it }
+        return scope.launch { lastOutcome = renew(session, clientId) }.also { running = it }
     }
 
-    private suspend fun renew(session: SessionInfo): Outcome {
+    private suspend fun renew(session: SessionInfo, clientId: String): Outcome {
         val ticket =
             try {
-                ticket()
+                ticket(clientId)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {

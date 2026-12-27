@@ -46,13 +46,13 @@ function callerFor(auth: { userId: string | null; sessionId?: string | null }, s
 }
 
 /** Runs one `app.renewSession` as an HTTP request: its answer, or what it threw, and its wide event as printed. */
-async function renewal(auth: { userId: string | null; sessionId?: string | null }, provider: SignInProvider | null) {
+async function renewal(auth: { userId: string | null; sessionId?: string | null }, provider: SignInProvider | null, input: { clientId?: string } = { clientId: "client_1" }) {
   let answer: { ticket: string | null } | undefined;
   let thrown: unknown;
 
   await traceRequest({ method: "POST", route: "/api/trpc/[trpc]" }, async () => {
     try {
-      answer = await callerFor(auth, provider).app.renewSession();
+      answer = await callerFor(auth, provider).app.renewSession(input);
       return { status: 200 };
     } catch (error) {
       thrown = error;
@@ -71,7 +71,7 @@ async function renewal(auth: { userId: string | null; sessionId?: string | null 
 }
 
 const signedIn = { userId: "user_1", sessionId: "sess_1" };
-const active = (ageHours: number, userId = "user_1"): ProviderSession => ({ userId, status: "active", createdAt: Date.now() - ageHours * hours });
+const active = (ageHours: number, userId = "user_1"): ProviderSession => ({ userId, status: "active", createdAt: Date.now() - ageHours * hours, clientId: "client_1" });
 
 describe("app.renewSession", () => {
   it("gives a ticket for the token's own user once its session is 12 hours old", async () => {
@@ -121,6 +121,19 @@ describe("app.renewSession", () => {
     expect(answer).toEqual({ ticket: null });
     expect(asked.tickets).toEqual([]);
     expect(event).toMatchObject({ "auth.renewal.result": "other_user" });
+  });
+
+  it("gives none for a session on another device than the one that asks, or when the app names none", async () => {
+    for (const input of [{ clientId: "client_2" }, {}]) {
+      telemetry.lines.length = 0;
+
+      const { provider, asked } = providerWith(active(30));
+      const { answer, event } = await renewal(signedIn, provider, input);
+
+      expect(answer).toEqual({ ticket: null });
+      expect(asked.tickets).toEqual([]);
+      expect(event).toMatchObject({ outcome: "success", "auth.renewal.result": "other_client" });
+    }
   });
 
   it("gives none for a session in which someone else is signed in as the user, so it stays an impersonation", async () => {
@@ -194,13 +207,13 @@ describe("the server's provider (apps/web/server/sessionRenewal.ts)", () => {
     await expect(failing(429).session("sess_1")).rejects.toMatchObject({ status: 429 });
   });
 
-  it("reads the session's user, status, start and any impersonation from Clerk", async () => {
+  it("reads the session's user, status, start, client and any impersonation from Clerk", async () => {
     const { signInProviderFrom } = await loadProvider();
-    const session = { id: "sess_1", userId: "user_1", status: "active", createdAt: 1_000, expireAt: 2_000, actor: null };
+    const session = { id: "sess_1", clientId: "client_1", userId: "user_1", status: "active", createdAt: 1_000, expireAt: 2_000, actor: null };
     const getSession = vi.fn().mockResolvedValueOnce(session).mockResolvedValueOnce({ ...session, actor: { sub: "user_admin" } });
     const provider = signInProviderFrom(() => ({ sessions: { getSession } }));
 
-    await expect(provider.session("sess_1")).resolves.toEqual({ userId: "user_1", status: "active", createdAt: 1_000, impersonated: false });
+    await expect(provider.session("sess_1")).resolves.toEqual({ userId: "user_1", status: "active", createdAt: 1_000, impersonated: false, clientId: "client_1" });
     await expect(provider.session("sess_1")).resolves.toMatchObject({ impersonated: true });
     expect(getSession).toHaveBeenCalledWith("sess_1");
   });

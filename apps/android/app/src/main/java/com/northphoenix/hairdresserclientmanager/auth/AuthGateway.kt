@@ -35,10 +35,12 @@ enum class SessionCheck {
 }
 
 /**
- * The sign-in session on this device as the provider has it: its id, and when it began (the
- * sign-in, or the renewal that made it), in milliseconds since 1970 by the provider's clock.
+ * The sign-in session on this device as the provider has it: its id, when it began (the sign-in,
+ * or the renewal that made it), in milliseconds since 1970 by the provider's clock, and the
+ * provider's client it is on (this device's: Clerk's `client_…`), which the server checks before
+ * it renews the session.
  */
-data class SessionInfo(val id: String, val createdAtMillis: Long)
+data class SessionInfo(val id: String, val createdAtMillis: Long, val clientId: String? = null)
 
 /** How [AuthGateway.swapSession] ended. */
 enum class SessionSwap {

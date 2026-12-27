@@ -108,11 +108,11 @@ class HcmApi(
     }
 
     /**
-     * A sign-in ticket to trade the session for a new one (`app.renewSession`, see
-     * `SessionRenewal`), or null when the server will not renew it.
+     * A sign-in ticket to trade the session on [clientId], this device's Clerk client, for a new
+     * one (`app.renewSession`, see `SessionRenewal`), or null when the server will not renew it.
      */
-    suspend fun renewSession(): String? =
-        trpc.mutation<JsonObject>("app.renewSession", JsonObject(emptyMap()))["ticket"]?.jsonPrimitive?.contentOrNull
+    suspend fun renewSession(clientId: String): String? =
+        trpc.mutation<JsonObject>("app.renewSession", buildJsonObject { put("clientId", clientId) })["ticket"]?.jsonPrimitive?.contentOrNull
 
     // --- clients ---
 

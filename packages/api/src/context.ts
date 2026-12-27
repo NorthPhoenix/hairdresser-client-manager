@@ -23,6 +23,8 @@ export type ProviderSession = {
   createdAt: number;
   /** Someone else is signed in as the user (Clerk's impersonation, an actor on the session). */
   impersonated?: boolean;
+  /** The client the session is on: the device that signed in (Clerk's `client_…`). */
+  clientId?: string;
 };
 
 /**

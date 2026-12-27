@@ -1537,4 +1537,22 @@ class ApiClientTest {
         assertEquals(null, client.familyId)
         assertEquals("", client.familyRole)
     }
+
+    @Test
+    fun `a renewal names this device's client and reads the ticket, or none`() = runTest {
+        enqueue("""{"result":{"data":{"ticket":"sit_1"}}}""")
+        assertEquals("sit_1", api.renewSession("client_1"))
+
+        val request = server.takeRequest()
+
+        assertEquals("POST", request.method)
+        assertEquals("/api/trpc/app.renewSession", request.url.encodedPath)
+        assertEquals("""{"clientId":"client_1"}""", request.body?.utf8())
+
+        // Refused, and an answer that says nothing of a ticket.
+        enqueue("""{"result":{"data":{"ticket":null}}}""")
+        assertEquals(null, api.renewSession("client_1"))
+        enqueue("""{"result":{"data":{}}}""")
+        assertEquals(null, api.renewSession("client_1"))
+    }
 }
