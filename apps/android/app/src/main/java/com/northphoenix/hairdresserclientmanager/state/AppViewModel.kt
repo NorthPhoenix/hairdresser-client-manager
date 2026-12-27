@@ -1518,7 +1518,11 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
             successNotice = R.string.client_deleted,
             onSuccess = { onSuccess() },
             reload = { together(::loadAll, { affected.forEach { reloadAppointment(it.id) } }) },
-            touched = { clientReads.changed(id) },
+            touched = {
+                clientReads.changed(id)
+                // Their Services go with them, so the menu's counts of uses (read again with everything) change too.
+                serviceMenuReads.changed()
+            },
         ) {
             api.deleteClient(id)
             // Gone from the list and from every picker now. No cached answer that names them is served again.
@@ -2223,8 +2227,15 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
             failedTexts.forget(id, FailedTexts.Field.FINAL_TOTAL)
         }
 
+    /** The menu is read again with the lists: the Appointment's Services no longer count as uses of their items. */
     fun deleteAppointment(id: String, onSuccess: () -> Unit) =
-        actOnAppointment(id, "deleteAppointment:$id", onSuccess = onSuccess) {
+        actOnAppointment(
+            id,
+            "deleteAppointment:$id",
+            onSuccess = onSuccess,
+            touched = { menuUsageChanged(id) },
+            reload = { menuUsageReloaded(id) },
+        ) {
             api.deleteAppointment(id)
             forgetAppointment(id)
             photos.removeAll { it.appointmentId == id }
@@ -2279,6 +2290,7 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
         actOnAppointment(appointmentId, clientsChangeKey(appointmentId)) { api.removeParticipant(appointmentId, clientId) }
     }
 
+    /** A Service from a [menuItemId] counts as a use of that item, so the menu is read again with it, as after [addMenuServices]. */
     fun addService(
         appointmentId: String,
         clientId: String,
@@ -2288,7 +2300,14 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
         note: String?,
         requestKey: String,
         onSuccess: () -> Unit,
-    ) = actOnAppointment(appointmentId, "addService:$appointmentId", R.string.appointment_service_saved, onSuccess) {
+    ) = actOnAppointment(
+        appointmentId,
+        "addService:$appointmentId",
+        R.string.appointment_service_saved,
+        onSuccess,
+        touched = { if (menuItemId != null) menuUsageChanged(appointmentId) else readChanges.changed(appointmentId) },
+        reload = { if (menuItemId != null) menuUsageReloaded(appointmentId) else reloadAppointmentAndLists(appointmentId) },
+    ) {
         api.addService(appointmentId, clientId, menuItemId, name?.trim(), priceCents, note?.trim(), requestKey)
     }
 
@@ -2305,11 +2324,8 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
                 notify(R.string.appointment_services_added, isError = false, picks.sumOf { it.second.size })
                 onSuccess()
             },
-            reload = { together({ reloadAppointmentAndLists(appointmentId) }, ::loadServiceMenu) },
-            touched = {
-                readChanges.changed(appointmentId)
-                serviceMenuReads.changed()
-            },
+            reload = { menuUsageReloaded(appointmentId) },
+            touched = { menuUsageChanged(appointmentId) },
         ) {
             api.addMenuServices(appointmentId, picks, requestKey)
         }
@@ -2331,10 +2347,7 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
         requestKey: String,
         onSuccess: () -> Unit,
     ) {
-        val touched = {
-            readChanges.changed(appointmentId)
-            serviceMenuReads.changed()
-        }
+        val touched = { menuUsageChanged(appointmentId) }
 
         actions.run(
             key = "addService:$appointmentId",
@@ -2348,7 +2361,7 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
                     )
                 }
             },
-            reload = { together({ reloadAppointmentAndLists(appointmentId) }, ::loadServiceMenu) },
+            reload = { menuUsageReloaded(appointmentId) },
             onSaved = { result ->
                 when (result) {
                     ServiceReplacement.Result.Replaced -> notify(R.string.appointment_service_replaced, isError = false)
@@ -2373,15 +2386,8 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
             "updateService:$serviceId",
             R.string.appointment_service_updated,
             onSuccess,
-            touched = {
-                readChanges.changed(appointmentId)
-                if (switches) {
-                    serviceMenuReads.changed()
-                }
-            },
-            reload = {
-                if (switches) together({ reloadAppointmentAndLists(appointmentId) }, ::loadServiceMenu) else reloadAppointmentAndLists(appointmentId)
-            },
+            touched = { if (switches) menuUsageChanged(appointmentId) else readChanges.changed(appointmentId) },
+            reload = { if (switches) menuUsageReloaded(appointmentId) else reloadAppointmentAndLists(appointmentId) },
         ) {
             api.updateService(serviceId, edit.name, edit.priceCents, edit.note, edit.menuItemId)
         }
@@ -2390,8 +2396,17 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
     // A delete the Stylist has confirmed is not waited for: the item is gone at once, with what
     // follows from it (the totals), and is back in its place when the delete fails.
 
+    /** The menu is read again with the Appointment: the Service no longer counts as a use of its item, nor its formulas. */
     fun deleteService(appointmentId: String, serviceId: String) =
-        actOnAppointment(appointmentId, "deleteService:$serviceId", ahead = { it.withoutService(serviceId) }) { api.deleteService(serviceId) }
+        actOnAppointment(
+            appointmentId,
+            "deleteService:$serviceId",
+            touched = { menuUsageChanged(appointmentId) },
+            ahead = { it.withoutService(serviceId) },
+            reload = { menuUsageReloaded(appointmentId) },
+        ) {
+            api.deleteService(serviceId)
+        }
 
     /**
      * Copies Services into [targetAppointmentId] from [sourceAppointmentId], or from the last
@@ -2399,7 +2414,8 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
      * were copied. [requestKey] is the copy sheet's own for as long as it is open: a copy sent
      * again with it, after a reply that never came, is not made a second time.
      * A copy the server refuses copied nothing; the failure says why (see `messageRes`), and the
-     * reload brings the sheet's list up to date.
+     * reload brings the sheet's list up to date. The menu is read again with it: the copies count
+     * as uses of their items, with their Color Formulas.
      */
     fun copyServices(targetAppointmentId: String, sourceAppointmentId: String?, requestKey: String, onSuccess: () -> Unit) =
         act(
@@ -2408,8 +2424,8 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
                 copied?.let { notify(R.string.copy_services_done, isError = false, it) }
                 onSuccess()
             },
-            reload = { reloadAppointmentAndLists(targetAppointmentId) },
-            touched = { readChanges.changed(targetAppointmentId) },
+            reload = { menuUsageReloaded(targetAppointmentId) },
+            touched = { menuUsageChanged(targetAppointmentId) },
         ) {
             _copyingInto.value = targetAppointmentId
             try {
@@ -2432,8 +2448,8 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
         appointmentId,
         "saveColorFormula:${formulaId ?: serviceId}",
         onSuccess = onSuccess,
-        touched = { formulaChanged(appointmentId) },
-        reload = { formulaReloaded(appointmentId) },
+        touched = { menuUsageChanged(appointmentId) },
+        reload = { menuUsageReloaded(appointmentId) },
     ) {
         if (formulaId == null) {
             api.addColorFormula(serviceId, formula.trim(), placement.trim(), requestKey)
@@ -2446,24 +2462,28 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
         actOnAppointment(
             appointmentId,
             "deleteColorFormula:$formulaId",
-            touched = { formulaChanged(appointmentId) },
+            touched = { menuUsageChanged(appointmentId) },
             ahead = { it.withoutColorFormula(formulaId) },
-            reload = { formulaReloaded(appointmentId) },
+            reload = { menuUsageReloaded(appointmentId) },
         ) {
             api.deleteColorFormula(formulaId)
         }
 
     /**
-     * A Color Formula was added, edited or deleted: besides the Appointment, the menu's count of
-     * Services with a formula and the names of such Services are out of date, and the next
-     * Service the Stylist adds learns from them (see [ColorFormulaOffer]).
+     * Services of the Appointment [appointmentId] were added, deleted or switched to another menu
+     * item, or a Color Formula of one was added, edited or deleted, or may have been: besides the
+     * Appointment, what the Service Menu read counts is out of date: how often each item was used,
+     * how often with a formula, and the names of the Services that have one. The Add Service
+     * sheet's «Часто у вас» and the formula offer on the next Service learn from them (see
+     * [com.northphoenix.hairdresserclientmanager.domain.MenuPicker.frequent], [ColorFormulaOffer]).
      */
-    private fun formulaChanged(appointmentId: String) {
+    private fun menuUsageChanged(appointmentId: String) {
         readChanges.changed(appointmentId)
         serviceMenuReads.changed()
     }
 
-    private suspend fun formulaReloaded(appointmentId: String) = together({ reloadAppointmentAndLists(appointmentId) }, ::loadServiceMenu)
+    /** The reload after [menuUsageChanged]: the Appointment and the lists, and the Service Menu with them. */
+    private suspend fun menuUsageReloaded(appointmentId: String) = together({ reloadAppointmentAndLists(appointmentId) }, ::loadServiceMenu)
 
     // --- photos ---
 
