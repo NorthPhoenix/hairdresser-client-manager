@@ -2382,8 +2382,8 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
      */
     fun updateService(appointmentId: String, serviceId: String, edit: ServiceEdit.Values, onSuccess: () -> Unit) {
         // A Service with a Color Formula is also learned by its name (see
-        // [com.northphoenix.hairdresserclientmanager.domain.ColorFormulaOffer]), so its rename changes what the menu
-        // read says. Any rename counts: whether the Service has a formula by the time the server renames it is not
+        // [com.northphoenix.hairdresserclientmanager.domain.ColorFormulaOffer]), so its rename changes the names of
+        // `serviceMenu.formulaNames`, marked and read with the menu. Any rename counts: whether the Service has a formula by the time the server renames it is not
         // known here (a formula delete may still be on its way), nor is a Service that is not on screen any more.
         val service = shownAppointment(appointmentId)?.services?.firstOrNull { it.id == serviceId }
         val countsChange = edit.menuItemId != null || service?.name != edit.name
