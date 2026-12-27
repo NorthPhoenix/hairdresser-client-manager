@@ -62,7 +62,11 @@ internal class ServiceMenuReads(
         settle = { menu.settled(change) },
     )
 
-    /** Marks that the server has saved or deleted a Service Menu Item, or may have. */
+    /**
+     * Marks that the server has saved or deleted a Service Menu Item, or may have; or changed what
+     * the menu's read counts: a Service of an item added, deleted or switched, a Color Formula
+     * saved or deleted, a Service with one renamed.
+     */
     fun changed() = changes.changed(MENU)
 
     /** Empties the cache, for a Stylist who has signed out. Call [Changes.startOver] first. */

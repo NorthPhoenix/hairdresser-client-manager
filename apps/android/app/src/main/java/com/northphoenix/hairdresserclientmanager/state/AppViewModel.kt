@@ -2376,18 +2376,23 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
      * Saves an edit of a Service: its name, its price and its note, all three as the form has
      * them, and the variant it is switched to, if any (see [ServiceEdit]). Its Client, its Color
      * Formulas and its place among the Services stay. A switch changes which items the Stylist uses
-     * most, so the menu is read again with the Appointment, as after an add.
+     * most, and a new name of a Service with a Color Formula the names the formula offer learns
+     * from, so then the menu is read again with the Appointment, as after an add.
      */
     fun updateService(appointmentId: String, serviceId: String, edit: ServiceEdit.Values, onSuccess: () -> Unit) {
-        val switches = edit.menuItemId != null
+        val service = shownAppointment(appointmentId)?.services?.firstOrNull { it.id == serviceId }
+        // A Service with a Color Formula is also learned by its name (see [ColorFormulaOffer]), so renaming one changes
+        // what the menu read says too. One that is not on screen any more might be such a Service.
+        val renamesFormula = service == null || (service.colorFormulas.isNotEmpty() && service.name != edit.name)
+        val countsChange = edit.menuItemId != null || renamesFormula
 
         actOnAppointment(
             appointmentId,
             "updateService:$serviceId",
             R.string.appointment_service_updated,
             onSuccess,
-            touched = { if (switches) menuUsageChanged(appointmentId) else readChanges.changed(appointmentId) },
-            reload = { if (switches) menuUsageReloaded(appointmentId) else reloadAppointmentAndLists(appointmentId) },
+            touched = { if (countsChange) menuUsageChanged(appointmentId) else readChanges.changed(appointmentId) },
+            reload = { if (countsChange) menuUsageReloaded(appointmentId) else reloadAppointmentAndLists(appointmentId) },
         ) {
             api.updateService(serviceId, edit.name, edit.priceCents, edit.note, edit.menuItemId)
         }
