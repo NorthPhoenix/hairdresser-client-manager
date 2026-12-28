@@ -229,6 +229,39 @@ class CalendarMirrorTest {
         assertEquals(listOf(MirrorStep.Keep("a1", written.getValue("a1"))), steps)
     }
 
+    // --- a phone that numbered its events again (its calendar store rebuilt, the events synced back from Google) ---
+
+    @Test
+    fun `remembered numbers that now name each other's events are not trusted, and each event is found by its tag`() {
+        val written = mapOf("a1" to WrittenEvent(7, event("a1").fingerprint), "a2" to WrittenEvent(8, event("a2", title = "Миша").fingerprint))
+
+        val steps = CalendarMirror.plan(listOf(event("a1"), event("a2", title = "Миша")), written, listOf(CalendarEventRow(7, "a2"), CalendarEventRow(8, "a1")), connectedAt)
+
+        // Each is written over once, so that what the app remembers is right again; nothing is deleted.
+        assertEquals(listOf(MirrorStep.Update(8, event("a1")), MirrorStep.Update(7, event("a2", title = "Миша"))), steps)
+    }
+
+    @Test
+    fun `an Appointment's own event is not deleted as a second copy when its remembered number names another Appointment's event`() {
+        val written = mapOf("a1" to WrittenEvent(7, event("a1").fingerprint))
+        val rows = listOf(CalendarEventRow(7, "deleted", Instant.parse("2026-11-20T15:00:00Z").toEpochMilli()), CalendarEventRow(9, "a1"))
+
+        val steps = CalendarMirror.plan(listOf(event("a1")), written, rows, connectedAt)
+
+        // a1 keeps its own event; the event of the deleted Appointment, which starts after the connection, is the app's to delete.
+        assertEquals(listOf(MirrorStep.Update(9, event("a1")), MirrorStep.Delete(7)), steps)
+    }
+
+    @Test
+    fun `a remembered number that now names an earlier connection's event from before this one leaves that event as it is`() {
+        val written = mapOf("gone" to WrittenEvent(7, "x"))
+        val rows = listOf(CalendarEventRow(7, "past", Instant.parse("2026-11-01T15:00:00Z").toEpochMilli()))
+
+        val steps = CalendarMirror.plan(emptyList(), written, rows, connectedAt)
+
+        assertTrue(steps.isEmpty())
+    }
+
     @Test
     fun `the event of an Appointment that is no longer mirrored is deleted`() {
         val written = mapOf("gone" to WrittenEvent(7, "x"))

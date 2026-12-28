@@ -288,6 +288,52 @@ class CalendarSyncTest {
     }
 
     @Test
+    fun `a calendar found under another row forgets the old row's event numbers, which may name the Stylist's own events now`() = runTest {
+        val f = connected(appointment("a1"))
+        val remembered = f.store.written.getValue("a1").eventId
+
+        // The phone rebuilt its calendar store: the calendar is a row of another number, the number the app remembers is
+        // one of the Stylist's own events now, and Google's sync did not keep the tag on the app's event (row 7).
+        f.phone.calendars = listOf(f.phone.calendars.first().copy(id = 44))
+        f.phone.events.clear()
+        f.phone.foreign += setOf(remembered, 7L)
+        f.server[0] = appointment("a1", name = "Наташа К.")
+        f.sync.syncSoon()
+        advanceUntilIdle()
+
+        assertNull(f.sync.state.value.problem)
+        assertEquals(setOf(remembered, 7L), f.phone.foreign)
+        assertFalse(f.phone.events.containsKey(remembered))
+        assertEquals(listOf("Наташа К."), f.phone.titles())
+        assertEquals(f.phone.events.keys.single(), f.store.written.getValue("a1").eventId)
+    }
+
+    @Test
+    fun `after the phone numbered its events again, each Appointment's event is found by its tag, not by the number the app remembers`() = runTest {
+        val f = connected(appointment("a1"), appointment("a2", name = "Миша", startsAt = "2026-11-13T15:00:00Z"))
+        val first = f.store.written.getValue("a1").eventId
+        val second = f.store.written.getValue("a2").eventId
+        val events = f.phone.events.toMap()
+
+        // The phone rebuilt its calendar store and synced the events back from Google, with their tags, under each other's numbers.
+        f.phone.events.clear()
+        f.phone.events[first] = events.getValue(second)
+        f.phone.events[second] = events.getValue(first)
+        f.server[0] = appointment("a1", name = "Наташа К.")
+        f.sync.syncSoon()
+        advanceUntilIdle()
+
+        assertEquals(mapOf(first to "Миша", second to "Наташа К."), f.phone.events.mapValues { it.value.title })
+        assertEquals(mapOf("a1" to second, "a2" to first), f.store.written.mapValues { it.value.eventId })
+
+        // What the app remembers is right again: the next mirroring keeps both as they are.
+        f.sync.syncNow()
+        advanceUntilIdle()
+
+        assertEquals(mapOf(first to "Миша", second to "Наташа К."), f.phone.events.mapValues { it.value.title })
+    }
+
+    @Test
     fun `Appointments that cannot be loaded leave the calendar as it is`() = runTest {
         val f = connected(appointment("a1"))
 
