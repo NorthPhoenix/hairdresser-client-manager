@@ -253,6 +253,17 @@ class CalendarMirrorTest {
     }
 
     @Test
+    fun `a remembered number that now names an event without a tag, beside the Appointment's tagged event, leaves that event alone`() {
+        val written = mapOf("a1" to WrittenEvent(7, event("a1").fingerprint), "gone" to WrittenEvent(8, "x"))
+        // 7 and 8 are the Stylist's own events now; a1's event and that of the deleted Appointment came back as 9 and 10.
+        val rows = listOf(CalendarEventRow(7, null), CalendarEventRow(8, null), CalendarEventRow(9, "a1"), CalendarEventRow(10, "gone"))
+
+        val steps = CalendarMirror.plan(listOf(event("a1")), written, rows, connectedAt)
+
+        assertEquals(listOf(MirrorStep.Update(9, event("a1")), MirrorStep.Delete(10)), steps)
+    }
+
+    @Test
     fun `a remembered number that now names an earlier connection's event from before this one leaves that event as it is`() {
         val written = mapOf("gone" to WrittenEvent(7, "x"))
         val rows = listOf(CalendarEventRow(7, "past", Instant.parse("2026-11-01T15:00:00Z").toEpochMilli()))
