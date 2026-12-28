@@ -156,7 +156,8 @@ object CalendarMirror {
      * cleared) gives the numbers again, to the events it syncs back from Google, so a number the app
      * remembers can name another Appointment's event, which is then that Appointment's by its tag, or
      * one of the Stylist's own, which is not the app's to keep, write over or delete. Without tags
-     * (Google's sync may not keep them) the two cannot be told apart.
+     * (Google's sync may not keep them), one of her own under a remembered number cannot be told
+     * from the app's.
      * The event is changed when what it should say is not what the app wrote, also when it was
      * changed in Google Calendar since, which the app does not see; written again when the calendar
      * no longer has it; and every other event of the app's, a second one tagged with the same

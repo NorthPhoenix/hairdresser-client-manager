@@ -309,6 +309,24 @@ class CalendarSyncTest {
     }
 
     @Test
+    fun `a calendar renamed in Google keeps the events the app remembers, also one whose tag Google dropped`() = runTest {
+        val f = connected(appointment("a1"))
+        val remembered = f.store.written.getValue("a1").eventId
+
+        f.phone.events.remove(remembered)
+        f.phone.foreign += remembered
+        f.phone.calendars = listOf(f.phone.calendars.first().copy(name = "Клиенты мамы"))
+        f.sync.syncSoon()
+        advanceUntilIdle()
+
+        assertEquals("Клиенты мамы", f.store.connection?.calendarName)
+        // Not written again beside it.
+        assertTrue(f.phone.events.isEmpty())
+        assertEquals(setOf(remembered), f.phone.foreign)
+        assertEquals(remembered, f.store.written.getValue("a1").eventId)
+    }
+
+    @Test
     fun `after the phone numbered its events again, each Appointment's event is found by its tag, not by the number the app remembers`() = runTest {
         val f = connected(appointment("a1"), appointment("a2", name = "Миша", startsAt = "2026-11-13T15:00:00Z"))
         val first = f.store.written.getValue("a1").eventId
