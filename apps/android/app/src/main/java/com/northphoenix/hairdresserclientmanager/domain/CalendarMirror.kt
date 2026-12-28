@@ -144,25 +144,41 @@ object CalendarMirror {
     /**
      * What to do to the calendar so that it has [desired] and nothing else of the app's.
      *
-     * The app's events are those it remembers writing ([written]) and those that carry its tag,
-     * but for a tagged one that starts before [connectedAt] and whose Appointment is not mirrored:
-     * an earlier connection to this calendar (one that was disconnected, or made before the app was
-     * installed again) wrote it, and this connection mirrors nothing from before it, so it stays as
-     * it is, also when its Appointment was canceled or deleted meanwhile.
-     * An Appointment's event is the one the app remembers, while the calendar still has it, else
-     * one tagged with it. It is changed when what it should say is not what the app wrote, also
-     * when it was changed in Google Calendar since, which the app does not see; written again when
-     * the calendar no longer has it; and every other event of the app's, a second one tagged with
-     * the same Appointment too, is deleted. Events that are not the app's are never touched.
+     * The app's events are those it remembers writing ([written]), unless one now names another
+     * event (see below), and those that carry its tag, but for a tagged one that starts before
+     * [connectedAt] and whose Appointment is not mirrored: an earlier connection to this calendar
+     * (one that was disconnected, or made before the app was installed again) wrote it, and this
+     * connection mirrors nothing from before it, so it stays as it is, also when its Appointment was
+     * canceled or deleted meanwhile.
+     * An Appointment's event is the one the app remembers, while the calendar still has it with the
+     * Appointment's tag, or with no tag while no other event has the tag; else one tagged with it.
+     * An event id is the phone's own row number: a phone that rebuilt its calendar store (its storage
+     * cleared) gives the numbers again, to the events it syncs back from Google, so a number the app
+     * remembers can name another Appointment's event, which is then that Appointment's by its tag, or
+     * one of the Stylist's own, which is not the app's to keep, write over or delete. Without tags
+     * (Google's sync may not keep them), one of her own under a remembered number cannot be told
+     * from the app's.
+     * The event is changed when what it should say is not what the app wrote, also when it was
+     * changed in Google Calendar since, which the app does not see; written again when the calendar
+     * no longer has it; and every other event of the app's, a second one tagged with the same
+     * Appointment too, is deleted. Events that are not the app's are never touched.
      */
     fun plan(desired: List<MirrorEvent>, written: Map<String, WrittenEvent>, rows: List<CalendarEventRow>, connectedAt: Instant): List<MirrorStep> {
-        val present = rows.map { it.eventId }.toSet()
+        val byId = rows.associateBy { it.eventId }
         val tagged = rows.filter { it.appointmentId != null }.groupBy({ it.appointmentId!! }, { it.eventId })
+        // The remembered events the calendar still has: with the Appointment's own tag, or with none, since Google's sync may
+        // not keep it (ADR 0003), while no other event carries the Appointment's tag. One with another Appointment's tag, or
+        // with none beside an event that has the tag, is a number the phone gave again, to another event.
+        val stillWritten = written.filter { (appointmentId, event) ->
+            val row = byId[event.eventId]
+
+            row != null && (row.appointmentId == appointmentId || (row.appointmentId == null && appointmentId !in tagged))
+        }
         val claimed = mutableSetOf<Long>()
         val steps = mutableListOf<MirrorStep>()
 
         for (event in desired) {
-            val remembered = written[event.appointmentId]?.takeIf { it.eventId in present }
+            val remembered = stillWritten[event.appointmentId]
             val current = remembered?.eventId ?: tagged[event.appointmentId]?.firstOrNull()
 
             when {
@@ -175,7 +191,7 @@ object CalendarMirror {
 
         val mirrored = desired.map { it.appointmentId }.toSet()
         val from = connectedAt.toEpochMilli()
-        val ours = written.values.map { it.eventId }.toSet() +
+        val ours = stillWritten.values.map { it.eventId }.toSet() +
             rows.filter { row ->
                 row.appointmentId != null && (row.appointmentId in mirrored || row.startMillis == null || row.startMillis >= from)
             }.map { it.eventId }
