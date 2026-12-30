@@ -8,7 +8,8 @@ package com.northphoenix.hairdresserclientmanager.domain
 object PhoneFormat {
     /**
      * [phone] as a save from the Client Profile form stores it: one line, and a US number as it is shown. The form
-     * shows the number this way as it sends the save, and keeps it so when the save fails.
+     * shows a number this way from the start: a Client's stored number when the form is filled, a contact's when it
+     * is copied in, and a typed one as the save is sent (kept so when the save fails).
      */
     fun saved(phone: String): String = display(OneLine.clean(phone))
 

@@ -267,9 +267,10 @@ fun ClientEditorScreen(
                 return ChangedElsewhere.field(filledWith, typed, now)
             }
 
-            // One line each, as a save stores them, also when they were saved before names were cleaned.
+            // One line each, as a save stores them, also when they were saved before names were cleaned. The number
+            // is shown as everywhere else (Phone Number Display), also one stored as typed or as a contact had it.
             val savedName = OneLine.clean(existing.name)
-            val savedPhone = OneLine.clean(existing.phone)
+            val savedPhone = PhoneFormat.saved(existing.phone)
 
             name = taken(0, name, savedName)
             language = Language.valueOf(taken(1, language.name, existing.language.name))
