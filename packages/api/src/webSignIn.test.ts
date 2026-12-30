@@ -107,6 +107,19 @@ describe("the sign-in of an API request", () => {
     }
   });
 
+  it("hands on the session of a sign-in for its renewal, and none without one", async () => {
+    type SignedIn = (request: Request, client?: () => unknown) => Promise<{ userId: string | null; sessionId: string | null }>;
+    const signedIn: SignedIn = (await import(/* @vite-ignore */ new URL("../../../apps/web/server/signIn.ts", import.meta.url).href)).signedIn;
+    const request = () => apiRequest({ authorization: "Bearer header.payload.signature" });
+    const session = (sessionId: unknown) =>
+      clerkAnswering({ reason: null, toAuth: () => ({ userId: "user_1", sessionId, factorVerificationAge: [0, -1] }) as { userId: string } }).client;
+
+    await expect(inRequest(() => signedIn(request(), session("sess_2qXk9TbYz0aBcDeF")))).resolves.toEqual({ userId: "user_1", sessionId: "sess_2qXk9TbYz0aBcDeF" });
+    // Not of Clerk's form: not handed on.
+    await expect(inRequest(() => signedIn(request(), session("session_1")))).resolves.toEqual({ userId: "user_1", sessionId: null });
+    await expect(inRequest(() => signedIn(request(), clerkAnswering(signedOut).client))).resolves.toEqual({ userId: null, sessionId: null });
+  });
+
   it("is no one when Clerk counts the request as signed out, and the event says why", async () => {
     const signedInUserId = await loadSignIn();
     const { client } = clerkAnswering(signedOut);
