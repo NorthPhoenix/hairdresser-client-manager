@@ -686,5 +686,20 @@
         "The \"Often used\" row when adding Services now updates right after Services are deleted or copied or an Appointment is deleted, without a refresh"
       ]
     }
+  },
+  {
+    "versionCode": 49,
+    "versionName": "1.47.0",
+    "date": "2026-12-30",
+    "notes": {
+      "ru": [
+        "Номера телефонов в форме клиента и в списке импорта контактов теперь показаны так же, как везде в приложении, например (512) 917-4528",
+        "Записи в Google Календаре больше не путаются и не пропадают после того, как телефон заново загрузил свой календарь"
+      ],
+      "en": [
+        "Phone numbers in the Client form and in the contact import list now look the same as everywhere else in the app, e.g. (512) 917-4528",
+        "Appointments in Google Calendar no longer get mixed up or go missing after the phone reloads its calendar"
+      ]
+    }
   }
 ]

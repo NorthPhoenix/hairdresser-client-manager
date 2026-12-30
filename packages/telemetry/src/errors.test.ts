@@ -9,7 +9,7 @@ afterEach(tearDownTelemetry);
 // What the made-up Client in the fixture is called, where she lives and what her notes say.
 const personal = ["Анна", "Петрова", "Allergic", "ammonia", "Ленина", "st_1"];
 
-/** A PrismaClientValidationError as Prisma 7.8 makes it, from the captured message and stack. */
+/** A PrismaClientValidationError as Prisma 7.8 to 7.10 makes it, from the captured message and stack. */
 function prismaValidationError(captured: { name: string; message: string; stack: string }) {
   const error = new Error(captured.message);
 

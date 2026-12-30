@@ -451,11 +451,41 @@ class DomainTest {
         val form = ContactFields(name = "Typed Name", phone = "+1 415 555 0199", email = "typed@example.com", address = "77 Typed Ave")
 
         assertEquals(
-            form.copy(name = "Paula Phoneonly", phone = "+1 415 555 0123"),
+            form.copy(name = "Paula Phoneonly", phone = "(415) 555-0123"),
             ContactImport.copy(form, ImportedContact(name = "Paula Phoneonly", phone = "+1 415 555 0123")).after,
         )
         assertEquals(form.copy(email = "paula@example.com"), ContactImport.copy(form, ImportedContact(email = "paula@example.com")).after)
         assertEquals(form, ContactImport.copy(form, ImportedContact()).after)
+    }
+
+    @Test
+    fun `a contact's number is copied into the form as a save stores it`() {
+        fun copied(phone: String) = ContactImport.copy(ContactFields(), ImportedContact(phone = phone)).after.phone
+
+        // A US number as it is shown everywhere, however the contact has it.
+        assertEquals("(512) 917-4528", copied("+1 512-917-4528"))
+        assertEquals("(512) 917-4528", copied("5129174528"))
+        assertEquals("(512) 917-4528", copied("+1 (512) 917 4528"))
+        // Any other as the contact has it.
+        assertEquals("+7 916 123-45-67", copied("+7 916 123-45-67"))
+        assertEquals("+44 20 7946 0958", copied("+44 20 7946 0958"))
+        assertEquals("512-917-4528 ext. 12", copied("512-917-4528 ext. 12"))
+        // A number the form held and the contact does not have is left as the field holds it.
+        assertEquals("5125550100", ContactImport.copy(ContactFields(phone = "5125550100"), ImportedContact(name = "Name Only")).after.phone)
+    }
+
+    @Test
+    fun `a new Client's form is not asked about a number the contact has written another way`() {
+        val contact = ImportedContact(name = "Paula Phoneonly", phone = "+1 415 555 0123")
+
+        // The form shows the number as a save stores it: the contact's is the same number, so nothing is at stake.
+        assertFalse(ContactImport.asksFirst(ContactFields(phone = "(415) 555-0123"), contact, existingClient = false))
+        assertFalse(ContactImport.asksFirst(ContactFields(name = "Paula Phoneonly", phone = "415-555-0123"), contact, existingClient = false))
+        // Another number, or the same digits that a save keeps as written, are asked about.
+        assertTrue(ContactImport.asksFirst(ContactFields(phone = "(415) 555-0199"), contact, existingClient = false))
+        assertTrue(ContactImport.asksFirst(ContactFields(phone = "+7 916 123-45-67"), ImportedContact(phone = "8 916 123-45-67"), existingClient = false))
+        // An existing Client is asked about all the same.
+        assertTrue(ContactImport.asksFirst(ContactFields(phone = "(415) 555-0123"), contact, existingClient = true))
     }
 
     @Test
@@ -494,10 +524,10 @@ class DomainTest {
 
         // A new Client: the email and the address of the wrong contact do not stay with the right one.
         val first = ContactImport.copy(ContactFields(), wrong)
-        assertEquals(ContactFields("Anna Wrong", "+1 415 555 0100", "wrong@example.com", "1 Wrong St"), first.after)
+        assertEquals(ContactFields("Anna Wrong", "(415) 555-0100", "wrong@example.com", "1 Wrong St"), first.after)
         assertTrue(ContactImport.asksFirst(first.after, right, existingClient = false, last = first))
         val second = ContactImport.copy(first.after, right, first)
-        assertEquals(ContactFields(name = "Anna Right", phone = "+1 415 555 0123"), second.after)
+        assertEquals(ContactFields(name = "Anna Right", phone = "(415) 555-0123"), second.after)
 
         // The question is also asked when the contact only takes details out: this one has no name and no phone.
         val emailOnly = ImportedContact(email = "wrong@example.com")
@@ -516,7 +546,7 @@ class DomainTest {
         assertEquals("wrong@example.com", typedFirst.after.email)
         val edited = typedFirst.after.copy(address = "77 Typed Ave")
         assertEquals(
-            ContactFields("Anna Right", "+1 415 555 0123", "typed@example.com", "77 Typed Ave"),
+            ContactFields("Anna Right", "(415) 555-0123", "typed@example.com", "77 Typed Ave"),
             ContactImport.copy(edited, right, typedFirst).after,
         )
         // A field the Stylist emptied after the import stays empty.
@@ -526,13 +556,13 @@ class DomainTest {
         val saved = ContactFields("Vera Full", "+7 916 123-45-67", "vera@example.com", "ул. Садовая, 12")
         val overSaved = ContactImport.copy(saved, wrong)
         assertEquals(
-            ContactFields("Anna Right", "+1 415 555 0123", "vera@example.com", "ул. Садовая, 12"),
+            ContactFields("Anna Right", "(415) 555-0123", "vera@example.com", "ул. Садовая, 12"),
             ContactImport.copy(overSaved.after, right, overSaved).after,
         )
 
         // After a save there is no import to take back: what the first contact gave is the Client's own.
         assertEquals(
-            ContactFields("Anna Right", "+1 415 555 0123", "wrong@example.com", "1 Wrong St"),
+            ContactFields("Anna Right", "(415) 555-0123", "wrong@example.com", "1 Wrong St"),
             ContactImport.copy(first.after, right).after,
         )
     }
@@ -567,7 +597,7 @@ class DomainTest {
 
         // The same for a name and an address the Stylist only gave a space more.
         val spaced = afterFailedSave.copy(name = "Anna Wrong ", address = " 1 Wrong St")
-        assertEquals(ContactFields(phone = "+1 415 555 0123"), ContactImport.copy(spaced, ImportedContact(phone = "+1 415 555 0123"), first).after)
+        assertEquals(ContactFields(phone = "(415) 555-0123"), ContactImport.copy(spaced, ImportedContact(phone = "+1 415 555 0123"), first).after)
 
         // Another number typed over it is the Stylist's own and stays.
         val retyped = afterFailedSave.copy(phone = "(415) 555-0199")

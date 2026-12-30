@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    What leaves the phone. For an app that targets Android 12 or later, android:allowBackup="false" stops only the
+    cloud backup: a transfer to a new phone copies the app's preferences and files unless these rules say otherwise.
+    Most of what the app keeps is bookkeeping about this phone (ADR 0009) and is wrong on another one: Calendar
+    Integration's ids of the events it wrote name other events there (ADR 0003 counts on a new phone finding its
+    events by their tag alone), and the sign-in store is encrypted with a key that never leaves the old phone.
+    A record the app's code adds later stays behind unless it is added here: BackupRulesTest asks, for each one.
+-->
+<data-extraction-rules>
+    <!-- Nothing goes to the cloud. Every domain is listed, rather than counting on "root" to cover the others. -->
+    <cloud-backup>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+        <exclude domain="device_root" path="." />
+        <exclude domain="device_file" path="." />
+        <exclude domain="device_database" path="." />
+        <exclude domain="device_sharedpref" path="." />
+    </cloud-backup>
+    <!--
+        A new phone gets only what is as true there as here and would be missed: with an include, nothing else is
+        copied. Each is about Appointments, Clients or Service Menu Items, named by their ids on the server, and nothing of the phone.
+    -->
+    <device-transfer>
+        <!-- Appointment Photos not uploaded yet: the only copy of a picture taken in the app. If the old phone sends one too, the server knows it by its request key while that photo is there. -->
+        <include domain="file" path="photo-uploads/" />
+        <!-- Which Appointments were reminded, which the server does not know (CONTEXT): without it a second «Напомнить всем» offers them again. -->
+        <include domain="sharedpref" path="client_reminders_sent.xml" />
+        <!-- The Stylist's answers: suggestions turned down, and night-time starts she said are right. -->
+        <include domain="sharedpref" path="tip_suggestions_refused.xml" />
+        <include domain="sharedpref" path="travel_fee_suggestions_refused.xml" />
+        <include domain="sharedpref" path="referral_suggestions_refused.xml" />
+        <include domain="sharedpref" path="night_starts_kept.xml" />
+    </device-transfer>
+</data-extraction-rules>
