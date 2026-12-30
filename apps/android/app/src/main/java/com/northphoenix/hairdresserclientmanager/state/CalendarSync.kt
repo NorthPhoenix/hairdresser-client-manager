@@ -303,6 +303,12 @@ class CalendarSync(
         // The phone may have made it a row of another number, after its account was added again; its name may have been changed in Google.
         if ((calendar.id != connection.calendarId || calendar.name != connection.calendarName || calendar.accountName != connection.accountName) && isCurrent(connection)) {
             store.connection = connection.copy(calendarId = calendar.id, calendarName = calendar.name, accountName = calendar.accountName)
+            // A calendar of another row has events of other rows too: the numbers the app remembers were the old calendar's
+            // events and may name others now (the phone numbers its rows again when it rebuilds its calendar store).
+            // Its events are found by their tags.
+            if (calendar.id != connection.calendarId) {
+                store.written = emptyMap()
+            }
         }
 
         val appointments = try {

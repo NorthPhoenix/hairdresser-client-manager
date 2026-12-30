@@ -33,7 +33,7 @@ function row(clerkId: string, overrides: Partial<Row> = {}): Row {
 }
 
 function uniqueViolation() {
-  return Object.assign(new Error("Unique constraint failed on the fields: (`clerkId`)"), {
+  return Object.assign(new Error("Unique constraint failed on the constraint: `Stylist_clerkId_key`"), {
     name: "PrismaClientKnownRequestError",
     code: "P2002"
   });

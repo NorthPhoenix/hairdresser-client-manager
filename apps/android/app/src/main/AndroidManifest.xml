@@ -21,9 +21,17 @@
         </intent>
     </queries>
 
+    <!--
+        No cloud backup, and a transfer to a new phone takes only the few records that are as true there
+        (data_extraction_rules.xml). That is on Android 12 and later, where allowBackup="false" stops only the cloud
+        backup. On Android 11 and earlier it stops both, so a transfer from such a phone takes nothing;
+        fullBackupContent="false" says it again for those versions.
+    -->
     <application
         android:name=".HcmApplication"
         android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:localeConfig="@xml/locales_config"

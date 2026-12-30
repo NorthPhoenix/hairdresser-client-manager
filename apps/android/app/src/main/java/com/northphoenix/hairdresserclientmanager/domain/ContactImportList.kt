@@ -5,7 +5,9 @@ import java.text.Normalizer
 /**
  * A device contact that can become a Client in the import of several contacts: one that has a phone number.
  * [name] is the name it is saved under, or its phone number when it has none ([nameless]).
- * [phone] is the first number; [phones] are all of them. Every text is as long as the server takes.
+ * [phone] is the first number, as the list shows it and the Client is saved with it: a US number as a save from the
+ * Client Profile form stores it ([PhoneFormat.saved], Phone Number Display). [phones] are all of them as the contact
+ * has them, to find and compare by. Every text is as long as the server takes.
  */
 data class ImportCandidate(
     val id: Long,
@@ -46,11 +48,13 @@ object ContactImportList {
 
             val imported = ContactImport.normalize(contact)
             val name = imported.name?.let { cut(it, TextLimits.NAME) }
+            // "+1 512-917-4528" and "5129174528" become "(512) 917-4528", as everywhere else in the app.
+            val phone = PhoneFormat.saved(phones.first())
 
             ImportCandidate(
                 id = id,
-                name = name ?: cut(phones.first(), TextLimits.NAME),
-                phone = phones.first(),
+                name = name ?: cut(phone, TextLimits.NAME),
+                phone = phone,
                 phones = phones,
                 address = cut(imported.address.orEmpty(), TextLimits.ADDRESS),
                 note = cut(contact.note?.trim().orEmpty(), TextLimits.NOTE),
