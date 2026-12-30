@@ -3,6 +3,7 @@ package com.northphoenix.hairdresserclientmanager.domain
 import android.net.Uri
 import com.northphoenix.hairdresserclientmanager.data.Appointment
 import com.northphoenix.hairdresserclientmanager.data.AppointmentStatus
+import com.northphoenix.hairdresserclientmanager.data.LocationType
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
@@ -38,6 +39,22 @@ object ClientReminder {
      * dial, so a phone such as "-" or "n/a" counts as no phone.
      */
     fun recipient(phone: String): String? = phone.filter { it.isDigit() || it == '+' }.takeIf { it.any(Char::isDigit) }
+
+    /**
+     * Whether [appointment] is at the home of the Client the reminder goes to, its primary Client: at
+     * home and at no address the Stylist typed for it, or at a typed one that is that Client's
+     * address now. The reminder then names the place without the address, which the Client knows.
+     */
+    fun isAtRecipientsHome(appointment: Appointment): Boolean {
+        if (appointment.locationType != LocationType.AT_HOME) {
+            return false
+        }
+
+        val typed = appointment.customLocationAddress.trim()
+        val recipientAddress = appointment.participants.firstOrNull { it.isPrimary }?.address?.trim().orEmpty()
+
+        return typed.isEmpty() || typed == recipientAddress
+    }
 
     fun smsUri(recipient: String): Uri = Uri.parse("smsto:" + Uri.encode(recipient))
 
