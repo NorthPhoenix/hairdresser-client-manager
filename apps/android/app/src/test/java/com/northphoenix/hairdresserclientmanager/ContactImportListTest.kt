@@ -69,6 +69,58 @@ class ContactImportListTest {
     }
 
     @Test
+    fun `a US number is listed and saved as the Client form saves it, however the contact has it`() {
+        val list = ContactImportList.candidates(
+            listOf(
+                contact(1, "Анна", "+1 512-111-2222", "512.333.4444"),
+                contact(2, "Борис", "5121112223"),
+                contact(3, "Вера", " +1 (512) 111 2224 "),
+                contact(4, "Галина", "15121112225"),
+            ),
+        )
+
+        assertEquals(listOf("(512) 111-2222", "(512) 111-2223", "(512) 111-2224", "(512) 111-2225"), list.map { it.phone })
+        // All the numbers stay as the contact has them: they are what the list finds and compares by.
+        assertEquals(listOf("+1 512-111-2222", "512.333.4444"), list.first().phones)
+    }
+
+    @Test
+    fun `a number of another country, or one with more than digits, is listed and saved as the contact has it`() {
+        val list = ContactImportList.candidates(
+            listOf(
+                contact(1, "Анна", "+7 916 123-45-67"),
+                contact(2, "Борис", "+44 20 7946 0958"),
+                contact(3, "Вера", "512-111-2222 ext 5"),
+            ),
+        )
+
+        assertEquals(listOf("+7 916 123-45-67", "+44 20 7946 0958", "512-111-2222 ext 5"), list.map { it.phone })
+    }
+
+    @Test
+    fun `a contact without a name is listed and saved under its number as the Client form saves it`() {
+        val nameless = ContactImportList.candidates(listOf(contact(1, null, "+1 512 111 2222"))).single()
+
+        assertEquals("(512) 111-2222", nameless.name)
+        assertEquals("(512) 111-2222", nameless.phone)
+        assertTrue(nameless.nameless)
+    }
+
+    @Test
+    fun `a contact is found by its number as the list shows it and as the contact has it`() {
+        val rows = ContactImportList.rows(
+            ContactImportList.candidates(listOf(contact(1, "Анна", "+1 512-111-2222"), contact(2, "Борис", "+7 916 123-45-67"))),
+            clientPhones = emptyList(),
+            cyrillicFirst = true,
+        )
+
+        assertEquals(listOf(1L), ContactImportList.filter(rows, "(512) 111-2").map { it.candidate.id })
+        assertEquals(listOf(1L), ContactImportList.filter(rows, "+1 512-111").map { it.candidate.id })
+        assertEquals(listOf(1L), ContactImportList.filter(rows, "5121112222").map { it.candidate.id })
+        assertEquals(listOf(2L), ContactImportList.filter(rows, "8 916 123").map { it.candidate.id })
+    }
+
+    @Test
     fun `the same number twice in a contact is listed once`() {
         val anna = ContactImportList.candidates(listOf(contact(1, "Анна", "(512) 111-2222", "+1 512 111 2222"))).single()
 
