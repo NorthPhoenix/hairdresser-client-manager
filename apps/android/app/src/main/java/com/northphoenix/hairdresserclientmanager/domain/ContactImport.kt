@@ -118,8 +118,9 @@ object ContactImport {
      * Client's own. A field that still holds what it put there goes back to what it held before,
      * so a second contact takes the place of the first one and a form never mixes the details of
      * two people. What the Stylist changed after that import stays. A field holds what the import
-     * put there also when it is written another way that a save stores the same ([ContactField.same]):
-     * a save that failed has already shown the number as it is saved, "(512) 917-4528".
+     * put there also when it is written another way that a save stores the same ([ContactField.same]).
+     * The contact's number is copied as a save stores it ([PhoneFormat.saved]): a US number as it is shown
+     * everywhere, "(512) 917-4528", however the contact has it.
      */
     fun copy(form: ContactFields, imported: ImportedContact, last: CopiedContact? = null): CopiedContact {
         fun withoutLast(field: ContactField): String {
@@ -142,7 +143,7 @@ object ContactImport {
             before = before,
             after = ContactFields(
                 name = imported.name ?: before.name,
-                phone = imported.phone ?: before.phone,
+                phone = imported.phone?.let(PhoneFormat::saved) ?: before.phone,
                 email = imported.email ?: before.email,
                 address = imported.address ?: before.address,
             ),
@@ -175,12 +176,16 @@ object ContactImport {
     /**
      * Whether the Stylist is asked before the contact is copied into the Client Profile form.
      * A Client who already exists is always asked about. A new one is when [copy] would replace
-     * or take out something that is in the form already; a field it leaves as it is, is not at stake.
+     * or take out something that is in the form already; a field it leaves as a save stores it
+     * ([ContactField.same]), such as a US number written another way, is not at stake.
      */
     fun asksFirst(form: ContactFields, imported: ImportedContact, existingClient: Boolean, last: CopiedContact? = null): Boolean {
         val after = copy(form, imported, last).after
 
-        return existingClient || listOf(form.name to after.name, form.phone to after.phone, form.email to after.email, form.address to after.address)
-            .any { (held, becomes) -> held.isNotBlank() && held.trim() != becomes.trim() }
+        return existingClient || ContactField.entries.any { field ->
+            val held = field.of(form)
+
+            held.isNotBlank() && !field.same(held, field.of(after))
+        }
     }
 }
