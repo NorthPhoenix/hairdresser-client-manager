@@ -701,5 +701,18 @@
         "Appointments in Google Calendar no longer get mixed up or go missing after the phone reloads its calendar"
       ]
     }
+  },
+  {
+    "versionCode": 50,
+    "versionName": "1.48.0",
+    "date": "2026-12-30",
+    "notes": {
+      "ru": [
+        "Уведомления теперь можно закрыть крестиком или смахнуть влево или вправо. Кнопка уведомления, например «Отменить», при этом не срабатывает"
+      ],
+      "en": [
+        "Notices can now be closed with their X or swiped away to the left or right. A notice's button, such as Undo, is not pressed when you do"
+      ]
+    }
   }
 ]
