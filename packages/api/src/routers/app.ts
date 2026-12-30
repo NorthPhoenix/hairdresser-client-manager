@@ -1,7 +1,13 @@
 import { z } from "zod";
 import { appReleases, releasesSince } from "../appReleases";
+import { sessionRenewalTicket } from "../sessionRenewal";
 import { annotate } from "@hcm/telemetry";
 import { createTRPCRouter, protectedProcedure, publicProcedure, stylistProcedure } from "../trpc";
+
+const renewSessionInput = z.object({
+  // The Clerk client (`client_…`) of the device that asks: a ticket is given only for a session on it.
+  clientId: z.string().max(100).optional()
+});
 
 const releasesInput = z
   .object({
@@ -137,5 +143,15 @@ export const appReleaseRouter = createTRPCRouter({
     });
 
     return { recorded: true };
-  })
+  }),
+
+  /**
+   * A sign-in ticket with which the Android app trades its sign-in session for a new one, once
+   * the session is a day old (auth/SessionRenewal.kt, docs/adr/0021): Clerk's free plan ends a
+   * session 7 days after its sign-in, however much it is used. `ticket` is null when the session
+   * may not be renewed (see `sessionRenewalTicket`); the app then keeps the session it has.
+   */
+  renewSession: protectedProcedure.input(renewSessionInput).mutation(async ({ ctx, input }) => ({
+    ticket: await sessionRenewalTicket(ctx.clerkAuth, ctx.signInProvider, input.clientId)
+  }))
 });

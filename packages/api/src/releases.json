@@ -714,5 +714,20 @@
         "Notices can now be closed with their X or swiped away to the left or right. A notice's button, such as Undo, is not pressed when you do"
       ]
     }
+  },
+  {
+    "versionCode": 51,
+    "versionName": "1.49.0",
+    "date": "2026-12-30",
+    "notes": {
+      "ru": [
+        "Приложение больше не просит входить заново каждую неделю: вход продлевается сам, если открывать приложение хотя бы раз в неделю",
+        "Напоминание о записи на дому по сохранённому адресу клиента теперь пишет «Место: на дому.» вместо самого адреса. Адрес салона и адрес, введённый для одной записи, остаются в напоминании"
+      ],
+      "en": [
+        "The app no longer asks you to sign in again every week: your sign-in renews itself as long as you open the app at least once a week",
+        "A reminder for an at-home Appointment at the Client's saved address now says \"Location: at home.\" instead of the address. The salon's address and an address typed for one Appointment still appear in the reminder"
+      ]
+    }
   }
 ]

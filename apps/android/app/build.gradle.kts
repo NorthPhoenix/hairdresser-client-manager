@@ -35,13 +35,15 @@ android {
         applicationId = "com.northphoenix.hairdresserclientmanager"
         minSdk = 26
         targetSdk = 36
-        versionCode = 50
-        versionName = "1.48.0"
+        versionCode = 51
+        versionName = "1.49.0"
 
         buildConfigField("String", "CLERK_PUBLISHABLE_KEY", localConfig("hcm.clerkPublishableKey").quoted())
         buildConfigField("String", "API_BASE_URL", localConfig("hcm.apiBaseUrl", "http://10.0.2.2:3000").quoted())
         buildConfigField("String", "WEB_BASE_URL", localConfig("hcm.webBaseUrl").quoted())
         buildConfigField("String", "DEV_AUTH_USER_ID", "\"\"")
+        // How old the sign-in session is when the app renews it (auth/SessionRenewal.kt): a day.
+        buildConfigField("long", "SESSION_RENEW_AFTER_MINUTES", "1440L")
     }
 
     signingConfigs {
@@ -59,6 +61,8 @@ android {
         debug {
             // Debug-only sign-in bypass for the local dev backend. Never set for release.
             buildConfigField("String", "DEV_AUTH_USER_ID", localConfig("hcm.devAuthUserId").quoted())
+            // Debug-only: a few minutes instead of a day, to try the renewal without waiting (apps/android/README.md).
+            buildConfigField("long", "SESSION_RENEW_AFTER_MINUTES", "${localConfig("hcm.sessionRenewAfterMinutes").toLongOrNull()?.coerceAtLeast(1) ?: 1440}L")
         }
         release {
             isMinifyEnabled = true

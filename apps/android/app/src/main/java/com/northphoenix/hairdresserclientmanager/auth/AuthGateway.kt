@@ -35,6 +35,26 @@ enum class SessionCheck {
 }
 
 /**
+ * The sign-in session on this device as the provider has it: its id, when it began (the sign-in,
+ * or the renewal that made it), in milliseconds since 1970 by the provider's clock, and the
+ * provider's client it is on (this device's: Clerk's `client_…`), which the server checks before
+ * it renews the session.
+ */
+data class SessionInfo(val id: String, val createdAtMillis: Long, val clientId: String? = null)
+
+/** How [AuthGateway.swapSession] ended. */
+enum class SessionSwap {
+    /** Signed in with the new session. */
+    SWAPPED,
+
+    /** Nothing changed: still signed in with the session there was (it could not be ended, or it was not the one to trade). */
+    KEPT,
+
+    /** The old session ended and the new one did not start: signed out, as when a session ends on its own. */
+    SIGNED_OUT,
+}
+
+/**
  * The first and last name on the Stylist's sign-in account. Clients see it on Profile Shares and
  * Share Images; the account's email address never stands in for it. An account without a name
  * has two empty parts.
@@ -85,6 +105,20 @@ interface AuthGateway {
     /** Asks the provider about the session after the API refused its token. */
     suspend fun checkSession(): SessionCheck = SessionCheck.ALIVE
 
+    /**
+     * The session this device is signed in with, or null when there is none, or when the provider
+     * says nothing of it: such a session is never renewed (see [SessionRenewal]).
+     */
+    fun session(): SessionInfo? = null
+
+    /**
+     * Trades the session [oldSessionId] for a new one, signed in with [ticket], a sign-in ticket
+     * from `app.renewSession` (see [SessionRenewal]). [state] stays the [AuthState.SignedIn] it was
+     * all along, also while the provider has no session for a moment, and a token, a session check
+     * or a sign-out asked for meanwhile waits for the swap to end. Throws nothing but a cancellation.
+     */
+    suspend fun swapSession(oldSessionId: String, ticket: String): SessionSwap = SessionSwap.KEPT
+
     /** Retries provider start-up after [AuthState.Failed]. */
     fun retry() {}
 
@@ -93,6 +127,31 @@ interface AuthGateway {
 }
 
 private val NoAccountName: StateFlow<AccountName?> = MutableStateFlow(null)
+
+/**
+ * What [AuthGateway.state] says while a session is traded for a new one ([held]: the sign-in from
+ * before the swap; null when none is under way): the provider has no session for a moment, which
+ * the app must not take for a sign-out. Once the provider has a sign-in again, that one.
+ */
+internal fun stateDuringSwap(provider: AuthState, held: AuthState.SignedIn?): AuthState =
+    if (held != null && provider !is AuthState.SignedIn) held else provider
+
+/** How long a swap goes on trying its ticket after the first try ([ticketRetryDelay]), or asking for the client, at most: within [SessionSwapper.SWAP_LIMIT_MILLIS]. */
+internal const val TICKET_PATIENCE_MILLIS = 45_000L
+
+/**
+ * How long a swap waits before it tries its ticket again after try [attempt] (from 0) failed,
+ * [elapsedMillis] after the first began, or null to stop. Only a ticket that may not have reached
+ * the provider ([connectionFailure]), or that it could not take just then ([status] 429 or 5xx),
+ * is tried again: 1, 2 and 4 s later, then every 8 s, for [TICKET_PATIENCE_MILLIS], well within the
+ * ticket's 5 minutes. A ticket the provider refused (used, or run out) would be refused again.
+ */
+internal fun ticketRetryDelay(attempt: Int, elapsedMillis: Long, connectionFailure: Boolean, status: Int?): Long? {
+    val worthAnother = connectionFailure || status == 429 || (status != null && status in 500..599)
+    val wait = 1_000L shl attempt.coerceIn(0, 3)
+
+    return wait.takeIf { worthAnother && elapsedMillis + it <= TICKET_PATIENCE_MILLIS }
+}
 
 /** The code of the failure of [AuthGateway.saveAccountName] when the provider refused or failed to save the name. */
 const val ACCOUNT_NAME_NOT_SAVED = "ACCOUNT_NAME_NOT_SAVED"
