@@ -847,7 +847,7 @@ class ApiClientTest {
     }
 
     @Test
-    fun `a booking says where its form was opened from, and one without it says nothing`() = runTest {
+    fun `a new Appointment says where its form was opened from, and one without it says nothing`() = runTest {
         val appointment = """{"id":"a1","primaryClientId":"c1","primaryClientName":"Anna","startsAt":"2026-10-10T18:31:00.000Z","status":"scheduled","locationType":"inSalon"}"""
         val startsAt = Instant.parse("2026-10-10T18:31:00Z")
         repeat(2) { enqueue("""{"result":{"data":{"appointment":$appointment,"conflicts":[]}}}""") }

@@ -165,7 +165,7 @@ describe("the wide event of the appointment router", () => {
     });
   });
 
-  it("says where the booking form was opened from, and stores none of it", async () => {
+  it("says where Appointment Creation was opened from, and stores none of it", async () => {
     const create = vi.fn().mockResolvedValue({ ...appointmentRow, note: "" });
     const caller = callerFor({
       client: { findFirst: vi.fn().mockResolvedValue(appointmentRow.primaryClient) },
@@ -189,7 +189,7 @@ describe("the wide event of the appointment router", () => {
     }
   });
 
-  it("books from an app that does not say where the booking came from, or says it in words this server does not know", async () => {
+  it("creates an Appointment for an app that does not say where its form was opened from, or says it in words this server does not know", async () => {
     const create = vi.fn().mockResolvedValue({ ...appointmentRow, note: "" });
     const caller = callerFor({
       client: { findFirst: vi.fn().mockResolvedValue(appointmentRow.primaryClient) },

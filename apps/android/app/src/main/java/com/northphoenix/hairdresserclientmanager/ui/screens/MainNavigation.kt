@@ -128,7 +128,8 @@ internal object Routes {
             "source=" + source.name,
         )
 
-        return "appointment-new" + if (arguments.isEmpty()) "" else arguments.joinToString("&", prefix = "?")
+        // Never empty: the source is always there.
+        return "appointment-new" + arguments.joinToString("&", prefix = "?")
     }
 
     /** The arguments of [NEW_APPOINTMENT], each one null when [newAppointment] left it out. */
