@@ -165,6 +165,52 @@ describe("the wide event of the appointment router", () => {
     });
   });
 
+  it("says where Appointment Creation was opened from, and stores none of it", async () => {
+    const create = vi.fn().mockResolvedValue({ ...appointmentRow, note: "" });
+    const caller = callerFor({
+      client: { findFirst: vi.fn().mockResolvedValue(appointmentRow.primaryClient) },
+      appointment: { findMany: vi.fn().mockResolvedValue([]), create }
+    });
+
+    const event = await eventOf(() =>
+      caller.appointment.create({ primaryClientId: "client_1", startsAt: startsAt.toISOString(), source: "appointment_again" })
+    );
+
+    expect(event).toMatchObject({ outcome: "success", "trpc.procedure": "appointment.create", "appointment.source": "appointment_again" });
+    expect(JSON.stringify(create.mock.calls[0]?.[0])).not.toContain("appointment_again");
+
+    // Every value the app sends (AppointmentCreateSource in the Android app).
+    for (const source of ["home", "calendar", "client_profile", "client_profile_again", "appointment_again", "client_saved_notice"] as const) {
+      telemetry.lines.length = 0;
+
+      expect(await eventOf(() => caller.appointment.create({ primaryClientId: "client_1", startsAt: startsAt.toISOString(), source }))).toMatchObject({
+        "appointment.source": source
+      });
+    }
+  });
+
+  it("creates an Appointment for an app that does not say where its form was opened from, or says it in words this server does not know", async () => {
+    const create = vi.fn().mockResolvedValue({ ...appointmentRow, note: "" });
+    const caller = callerFor({
+      client: { findFirst: vi.fn().mockResolvedValue(appointmentRow.primaryClient) },
+      appointment: { findMany: vi.fn().mockResolvedValue([]), create }
+    });
+    const booking = { primaryClientId: "client_1", startsAt: startsAt.toISOString() };
+
+    for (const source of [undefined, "home_widget", null, 7]) {
+      telemetry.lines.length = 0;
+
+      const event = await eventOf(() =>
+        caller.appointment.create({ ...booking, source } as unknown as Parameters<typeof caller.appointment.create>[0])
+      );
+
+      expect(event).toMatchObject({ outcome: "success", "appointment.id": "appointment_1" });
+      expect(event).not.toHaveProperty("appointment.source");
+    }
+
+    expect(create).toHaveBeenCalledTimes(4);
+  });
+
   it("records why an edit was refused", async () => {
     const caller = callerFor({ appointment: { findFirst: vi.fn().mockResolvedValue(appointmentRow) } });
 

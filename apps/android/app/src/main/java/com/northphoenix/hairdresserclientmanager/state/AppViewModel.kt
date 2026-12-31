@@ -22,6 +22,7 @@ import com.northphoenix.hairdresserclientmanager.core.AppContainer
 import com.northphoenix.hairdresserclientmanager.data.ApiException
 import com.northphoenix.hairdresserclientmanager.data.AppReleases
 import com.northphoenix.hairdresserclientmanager.data.Appointment
+import com.northphoenix.hairdresserclientmanager.data.AppointmentCreateSource
 import com.northphoenix.hairdresserclientmanager.data.AppointmentPhoto
 import com.northphoenix.hairdresserclientmanager.data.AppointmentService
 import com.northphoenix.hairdresserclientmanager.data.AppointmentStatus
@@ -1868,6 +1869,8 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
         onSuccess: (CreateAppointmentResult) -> Unit,
         // The at-home address is saved as the primary Client's too, when that Client has none.
         saveAddressToClient: Boolean = false,
+        // Where the form was opened from, for the server's log.
+        source: AppointmentCreateSource? = null,
     ) = act(
         key = "createAppointment",
         onSuccess = { result: CreateAppointmentResult ->
@@ -1900,6 +1903,7 @@ class AppViewModel(private val container: AppContainer, val auth: AuthGateway, s
             customLocationAddress = customLocationAddress?.trim(),
             saveAddressToClient = saveAddressToClient,
             requestKey = requestKey,
+            source = source,
         ).also {
             // The notice only says that there is an overlap. The Appointment's own screen names it, until dismissed.
             overlaps.answered(it.appointment.id, it.conflicts)
