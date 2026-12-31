@@ -368,8 +368,7 @@ fun MainNavigation(viewModel: AppViewModel) {
                 onEdit = { navController.from(entry) { navigate(Routes.client(clientId)) } },
                 onBookAgain = { rebooking, again ->
                     navController.from(entry) {
-                        val source = if (again) AppointmentCreateSource.CLIENT_PROFILE_AGAIN else AppointmentCreateSource.CLIENT_PROFILE
-                        navigate(Routes.newAppointment(source, null, clientId, rebooking?.locationType, rebooking?.address))
+                        navigate(Routes.newAppointment(AppointmentCreateSource.ofProfileButton(again), null, clientId, rebooking?.locationType, rebooking?.address))
                     }
                 },
                 onOpenAppointment = { id -> navController.from(entry) { navigate(Routes.appointment(id)) } },

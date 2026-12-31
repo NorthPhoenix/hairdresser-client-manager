@@ -70,7 +70,7 @@ fun NewAppointmentScreen(
     initialLocationType: LocationType? = null,
     initialAddress: String? = null,
     initialAdditionalClientIds: List<String> = emptyList(),
-    // Where the form was opened from: sent with the booking for the server's log only.
+    // Where the form was opened from: sent with the new Appointment, for the server's log only.
     source: AppointmentCreateSource? = null,
 ) {
     val format = LocalTimeFormat.current

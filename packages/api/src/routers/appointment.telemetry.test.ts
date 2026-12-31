@@ -178,6 +178,15 @@ describe("the wide event of the appointment router", () => {
 
     expect(event).toMatchObject({ outcome: "success", "trpc.procedure": "appointment.create", "appointment.source": "appointment_again" });
     expect(JSON.stringify(create.mock.calls[0]?.[0])).not.toContain("appointment_again");
+
+    // Every value the app sends (AppointmentCreateSource in the Android app).
+    for (const source of ["home", "calendar", "client_profile", "client_profile_again", "appointment_again", "client_saved_notice"] as const) {
+      telemetry.lines.length = 0;
+
+      expect(await eventOf(() => caller.appointment.create({ primaryClientId: "client_1", startsAt: startsAt.toISOString(), source }))).toMatchObject({
+        "appointment.source": source
+      });
+    }
   });
 
   it("books from an app that does not say where the booking came from, or says it in words this server does not know", async () => {

@@ -18,11 +18,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 /**
- * The form of Appointment Creation is opened by a route that says where it was opened from, and
- * the form reads that back to send it with the booking (`appointment.source` in the server's log).
+ * Appointment Creation is opened by a route that says where it was opened from, and the form reads
+ * that back to send it with the new Appointment (`appointment.source` in the server's log).
  */
 @RunWith(RobolectricTestRunner::class)
-class BookingSourceTest {
+class AppointmentCreateSourceTest {
     @get:Rule
     val compose = createComposeRule()
 
@@ -50,7 +50,7 @@ class BookingSourceTest {
     }
 
     @Test
-    fun `every way to the booking form names itself, beside what the form opens with`() {
+    fun `the route of Appointment Creation keeps where it was opened from, beside what the form opens with`() {
         setUpNavHost()
 
         for (source in AppointmentCreateSource.entries) {
@@ -64,12 +64,27 @@ class BookingSourceTest {
             assertEquals("5 Oak St & 2nd Ave", arguments?.getString("address"))
         }
 
-        // The Home tab's button opens it with nothing else.
+        // The Home View's button opens it with nothing else.
         val home = open(Routes.newAppointment(AppointmentCreateSource.HOME, null))
 
         assertEquals(AppointmentCreateSource.HOME, Routes.sourceOf(home))
         assertNull(home?.getString("date"))
         assertNull(home?.getString("client"))
+    }
+
+    @Test
+    fun `a Client Profile's button is told apart by what it said`() {
+        assertEquals(AppointmentCreateSource.CLIENT_PROFILE_AGAIN, AppointmentCreateSource.ofProfileButton(again = true))
+        assertEquals(AppointmentCreateSource.CLIENT_PROFILE, AppointmentCreateSource.ofProfileButton(again = false))
+    }
+
+    @Test
+    fun `the values are the ones the server knows`() {
+        // appointmentCreateSources in packages/api/src/routers/appointment.ts: a value the server does not know is dropped without a word.
+        assertEquals(
+            listOf("home", "calendar", "client_profile", "client_profile_again", "appointment_again", "client_saved_notice"),
+            AppointmentCreateSource.entries.map { it.wire },
+        )
     }
 
     @Test

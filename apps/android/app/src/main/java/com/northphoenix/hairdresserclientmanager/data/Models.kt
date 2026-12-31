@@ -70,10 +70,10 @@ enum class ClientSaveSource(val wire: String) {
  * which ways to book the Stylist uses. What the form opened with may be changed before the save.
  */
 enum class AppointmentCreateSource(val wire: String) {
-    /** The Home tab's button. */
+    /** The Home View's button. */
     HOME("home"),
 
-    /** The Calendar tab's button, for the day selected there. */
+    /** The Calendar View's button, for the day selected there. */
     CALENDAR("calendar"),
 
     /** A Client Profile's «Записать», for a Client without a visit. */
@@ -87,6 +87,12 @@ enum class AppointmentCreateSource(val wire: String) {
 
     /** «Записать» on the notice that a new Client is saved or imported. */
     CLIENT_SAVED_NOTICE("client_saved_notice"),
+    ;
+
+    companion object {
+        /** A Client Profile's button, by what it said: «Записать снова» ([again]) or «Записать». */
+        fun ofProfileButton(again: Boolean): AppointmentCreateSource = if (again) CLIENT_PROFILE_AGAIN else CLIENT_PROFILE
+    }
 }
 
 @Serializable

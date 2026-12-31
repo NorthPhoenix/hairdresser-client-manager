@@ -134,11 +134,11 @@ const dateRangeInput = z.object({
 // memory.
 export const additionalClientsLimit = 100;
 
-// Where in the app the booking form that sends a create was opened from, as the app says: the
-// Home tab's button (`home`), the Calendar tab's for its selected day (`calendar`), a Client
-// Profile's «Записать» for a Client without a visit (`client_profile`) or «Записать снова»
-// (`client_profile_again`), «Записать снова» on an Appointment's screen (`appointment_again`), or
-// «Записать» on the notice that a new Client is saved (`client_saved_notice`).
+// Where in the app Appointment Creation was opened from, as the app says: the Home View's button
+// (`home`), the Calendar View's, for its selected day (`calendar`), a Client Profile's «Записать»
+// for a Client without a visit (`client_profile`) or «Записать снова» (`client_profile_again`),
+// «Записать снова» on an Appointment's screen (`appointment_again`), or «Записать» on the notice
+// that a new Client is saved or imported (`client_saved_notice`).
 const appointmentCreateSources = ["home", "calendar", "client_profile", "client_profile_again", "appointment_again", "client_saved_notice"] as const;
 
 const appointmentCreateInput = z.object({
@@ -155,7 +155,7 @@ const appointmentCreateInput = z.object({
   saveAddressToClient: z.boolean().optional(),
   requestKey: requestKey.optional(),
   // For the request's event only, never stored (see appointmentCreateSources). Older apps send
-  // none, and a value this server does not know is dropped: it never refuses a booking.
+  // none, and a value this server does not know is dropped: it never refuses an Appointment.
   source: z.enum(appointmentCreateSources).optional().catch(undefined)
 }).refine((input) => input.primaryClientId || input.inlineClientName, {
   message: "Choose a primary Client or create one inline.",
