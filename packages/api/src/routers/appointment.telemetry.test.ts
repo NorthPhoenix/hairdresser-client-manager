@@ -165,6 +165,43 @@ describe("the wide event of the appointment router", () => {
     });
   });
 
+  it("says where the booking form was opened from, and stores none of it", async () => {
+    const create = vi.fn().mockResolvedValue({ ...appointmentRow, note: "" });
+    const caller = callerFor({
+      client: { findFirst: vi.fn().mockResolvedValue(appointmentRow.primaryClient) },
+      appointment: { findMany: vi.fn().mockResolvedValue([]), create }
+    });
+
+    const event = await eventOf(() =>
+      caller.appointment.create({ primaryClientId: "client_1", startsAt: startsAt.toISOString(), source: "appointment_again" })
+    );
+
+    expect(event).toMatchObject({ outcome: "success", "trpc.procedure": "appointment.create", "appointment.source": "appointment_again" });
+    expect(JSON.stringify(create.mock.calls[0]?.[0])).not.toContain("appointment_again");
+  });
+
+  it("books from an app that does not say where the booking came from, or says it in words this server does not know", async () => {
+    const create = vi.fn().mockResolvedValue({ ...appointmentRow, note: "" });
+    const caller = callerFor({
+      client: { findFirst: vi.fn().mockResolvedValue(appointmentRow.primaryClient) },
+      appointment: { findMany: vi.fn().mockResolvedValue([]), create }
+    });
+    const booking = { primaryClientId: "client_1", startsAt: startsAt.toISOString() };
+
+    for (const source of [undefined, "home_widget", null, 7]) {
+      telemetry.lines.length = 0;
+
+      const event = await eventOf(() =>
+        caller.appointment.create({ ...booking, source } as unknown as Parameters<typeof caller.appointment.create>[0])
+      );
+
+      expect(event).toMatchObject({ outcome: "success", "appointment.id": "appointment_1" });
+      expect(event).not.toHaveProperty("appointment.source");
+    }
+
+    expect(create).toHaveBeenCalledTimes(4);
+  });
+
   it("records why an edit was refused", async () => {
     const caller = callerFor({ appointment: { findFirst: vi.fn().mockResolvedValue(appointmentRow) } });
 

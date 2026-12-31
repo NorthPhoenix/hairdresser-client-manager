@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.northphoenix.hairdresserclientmanager.R
 import com.northphoenix.hairdresserclientmanager.data.Appointment
+import com.northphoenix.hairdresserclientmanager.data.AppointmentCreateSource
 import com.northphoenix.hairdresserclientmanager.data.LocationType
 import com.northphoenix.hairdresserclientmanager.domain.AppointmentClients
 import com.northphoenix.hairdresserclientmanager.domain.AppointmentDraft
@@ -69,6 +70,8 @@ fun NewAppointmentScreen(
     initialLocationType: LocationType? = null,
     initialAddress: String? = null,
     initialAdditionalClientIds: List<String> = emptyList(),
+    // Where the form was opened from: sent with the booking for the server's log only.
+    source: AppointmentCreateSource? = null,
 ) {
     val format = LocalTimeFormat.current
     val clientList by viewModel.clients.collectAsStateWithLifecycle()
@@ -153,6 +156,7 @@ fun NewAppointmentScreen(
                 customLocationAddress = ownAddress.takeIf { locationType == LocationType.AT_HOME },
                 saveAddressToClient = offersSavingAddress && saveAddressToClient,
                 requestKey = requestKey,
+                source = source,
                 onSuccess = {
                     // Created at night with the question under its start time: the Appointment does not ask it again.
                     if (NightStart.isAtNight(format.zoned(it.appointment.startsAt).toLocalTime())) {

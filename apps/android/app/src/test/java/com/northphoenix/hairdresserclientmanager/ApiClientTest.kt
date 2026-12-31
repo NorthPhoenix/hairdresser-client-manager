@@ -5,6 +5,7 @@ import com.northphoenix.hairdresserclientmanager.data.AppointmentService
 import com.northphoenix.hairdresserclientmanager.data.HcmApi
 import com.northphoenix.hairdresserclientmanager.data.AppointmentStatus
 import com.northphoenix.hairdresserclientmanager.data.ClientProfile
+import com.northphoenix.hairdresserclientmanager.data.AppointmentCreateSource
 import com.northphoenix.hairdresserclientmanager.data.ClientSaveSource
 import com.northphoenix.hairdresserclientmanager.data.DeviceFacts
 import com.northphoenix.hairdresserclientmanager.data.Language
@@ -843,6 +844,25 @@ class ApiClientTest {
         assertEquals(ClientProfile(id = "c9", name = "Walk-in", language = Language.EN, updatedAt = "2026-10-10T18:31:00.000Z", distinctFromIds = emptyList()), inline)
         assertNull(picked)
         assertNull(older)
+    }
+
+    @Test
+    fun `a booking says where its form was opened from, and one without it says nothing`() = runTest {
+        val appointment = """{"id":"a1","primaryClientId":"c1","primaryClientName":"Anna","startsAt":"2026-10-10T18:31:00.000Z","status":"scheduled","locationType":"inSalon"}"""
+        val startsAt = Instant.parse("2026-10-10T18:31:00Z")
+        repeat(2) { enqueue("""{"result":{"data":{"appointment":$appointment,"conflicts":[]}}}""") }
+
+        api.createAppointment("c1", emptyList(), null, startsAt, null, LocationType.IN_SALON, null, "k1", source = AppointmentCreateSource.CLIENT_PROFILE_AGAIN)
+        api.createAppointment("c1", emptyList(), null, startsAt, null, LocationType.IN_SALON, null, "k2")
+
+        assertEquals(
+            """{"primaryClientId":"c1","additionalClientIds":[],"startsAt":"2026-10-10T18:31:00Z","locationType":"inSalon","requestKey":"k1","source":"client_profile_again"}""",
+            server.takeRequest().body?.utf8(),
+        )
+        assertEquals(
+            """{"primaryClientId":"c1","additionalClientIds":[],"startsAt":"2026-10-10T18:31:00Z","locationType":"inSalon","requestKey":"k2"}""",
+            server.takeRequest().body?.utf8(),
+        )
     }
 
     @Test

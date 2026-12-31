@@ -65,6 +65,30 @@ enum class ClientSaveSource(val wire: String) {
     PROFILE_REFERRER("profile_referrer"),
 }
 
+/**
+ * Where the form of Appointment Creation was opened from, for the server's log only (never stored):
+ * which ways to book the Stylist uses. What the form opened with may be changed before the save.
+ */
+enum class AppointmentCreateSource(val wire: String) {
+    /** The Home tab's button. */
+    HOME("home"),
+
+    /** The Calendar tab's button, for the day selected there. */
+    CALENDAR("calendar"),
+
+    /** A Client Profile's «Записать», for a Client without a visit. */
+    CLIENT_PROFILE("client_profile"),
+
+    /** A Client Profile's «Записать снова». */
+    CLIENT_PROFILE_AGAIN("client_profile_again"),
+
+    /** «Записать снова» on an Appointment's screen. */
+    APPOINTMENT_AGAIN("appointment_again"),
+
+    /** «Записать» on the notice that a new Client is saved or imported. */
+    CLIENT_SAVED_NOTICE("client_saved_notice"),
+}
+
 @Serializable
 enum class PhotoCategory(val wire: String) {
     @SerialName("before")

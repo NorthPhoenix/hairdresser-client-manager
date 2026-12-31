@@ -134,6 +134,13 @@ const dateRangeInput = z.object({
 // memory.
 export const additionalClientsLimit = 100;
 
+// Where in the app the booking form that sends a create was opened from, as the app says: the
+// Home tab's button (`home`), the Calendar tab's for its selected day (`calendar`), a Client
+// Profile's «Записать» for a Client without a visit (`client_profile`) or «Записать снова»
+// (`client_profile_again`), «Записать снова» on an Appointment's screen (`appointment_again`), or
+// «Записать» on the notice that a new Client is saved (`client_saved_notice`).
+const appointmentCreateSources = ["home", "calendar", "client_profile", "client_profile_again", "appointment_again", "client_saved_notice"] as const;
+
 const appointmentCreateInput = z.object({
   primaryClientId: z.string().optional(),
   additionalClientIds: z.array(z.string()).max(additionalClientsLimit).default([]),
@@ -146,7 +153,10 @@ const appointmentCreateInput = z.object({
   // Client has none. The Appointment is then at the primary Client's address. Apps before it
   // send nothing, and the Client keeps no address.
   saveAddressToClient: z.boolean().optional(),
-  requestKey: requestKey.optional()
+  requestKey: requestKey.optional(),
+  // For the request's event only, never stored (see appointmentCreateSources). Older apps send
+  // none, and a value this server does not know is dropped: it never refuses a booking.
+  source: z.enum(appointmentCreateSources).optional().catch(undefined)
 }).refine((input) => input.primaryClientId || input.inlineClientName, {
   message: "Choose a primary Client or create one inline.",
   path: ["primaryClientId"]
@@ -1034,7 +1044,8 @@ export const appointmentRouter = createTRPCRouter({
     const endsAt = input.endsAt ? new Date(input.endsAt) : null;
 
     annotate(() => ({
-      "appointment.primary_client_source": input.primaryClientId ? "existing" : "inline"
+      "appointment.primary_client_source": input.primaryClientId ? "existing" : "inline",
+      "appointment.source": input.source
     }));
     annotateStart(startsAt, ctx.stylist.timezone);
     annotate(() => ({ "appointment.starts_at_next_full_hour": startsAtNextFullHour(startsAt, ctx.stylist.timezone) }));
