@@ -140,6 +140,7 @@ import com.northphoenix.hairdresserclientmanager.ui.LocalTimeFormat
 import com.northphoenix.hairdresserclientmanager.ui.composeClientReminder
 import com.northphoenix.hairdresserclientmanager.ui.components.AmountField
 import com.northphoenix.hairdresserclientmanager.ui.components.Avatar
+import com.northphoenix.hairdresserclientmanager.ui.components.ChipGrid
 import com.northphoenix.hairdresserclientmanager.ui.components.ChoiceChip
 import com.northphoenix.hairdresserclientmanager.ui.components.ColorFormulaCard
 import com.northphoenix.hairdresserclientmanager.ui.components.ConfirmDialog
@@ -1443,9 +1444,8 @@ private fun ServiceBlock(
  * [tipSuggestionCents] is the difference of a custom total above the Services, offered as the Tip
  * it most likely is, and null when there is none or the Stylist said no to it.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TotalsCard(
+internal fun TotalsCard(
     appointment: Appointment,
     overrideText: String,
     onOverrideText: (String) -> Unit,
@@ -1521,10 +1521,12 @@ private fun TotalsCard(
             }
             Hairline()
             LabeledValue(stringResource(R.string.appointment_tip), tip?.let(Money::format) ?: "—")
-            FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // In even lines: three and three on a phone, so no amount is left alone on a line of its own.
+            ChipGrid(Modifier.selectableGroup()) {
                 ChoiceChip(
                     stringResource(R.string.appointment_tip_none),
                     selected = tip == null && !tipFieldOpen,
+                    inGrid = true,
                     onClick = {
                         onTipFieldOpen(false)
                         onSaveTip(null)
@@ -1534,6 +1536,7 @@ private fun TotalsCard(
                     ChoiceChip(
                         Money.formatShort(choice),
                         selected = tip == choice && !tipFieldOpen,
+                        inGrid = true,
                         onClick = {
                             onTipFieldOpen(false)
                             onSaveTip(choice)
@@ -1545,6 +1548,7 @@ private fun TotalsCard(
                 ChoiceChip(
                     ownTip?.let(Money::formatShort) ?: stringResource(R.string.appointment_tip_other),
                     selected = ownTip != null || tipFieldOpen,
+                    inGrid = true,
                     onClick = { onTipFieldOpen(!tipFieldOpen) },
                 )
             }
