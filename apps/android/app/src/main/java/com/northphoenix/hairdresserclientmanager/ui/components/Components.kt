@@ -69,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -79,6 +80,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasurePolicy
@@ -639,9 +642,19 @@ internal fun segmentLabelWidth(width: Dp, options: Int): Dp = (width - SegmentGa
  * all of its text on as many lines as that takes; the others cut it at one line. A chip [inGrid]
  * is one of a [ChipGrid]'s: its text is in the middle of the column it is given, with as little as
  * 8 dp at each side, so a column as narrow as the widest text and a little more still takes it.
+ * A chip whose text changes keeps room for [roomFor] too, and is as wide as the wider of the two,
+ * so a text that comes in its place (a Tip of her own where «Другая…» was) moves nothing.
  */
 @Composable
-fun ChoiceChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, wraps: Boolean = false, inGrid: Boolean = false) {
+fun ChoiceChip(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    wraps: Boolean = false,
+    inGrid: Boolean = false,
+    roomFor: String? = null,
+) {
     Chip(
         text,
         highlighted = selected,
@@ -652,6 +665,7 @@ fun ChoiceChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: M
         },
         wraps = wraps,
         inGrid = inGrid,
+        roomFor = roomFor,
     )
 }
 
@@ -911,7 +925,8 @@ internal object ChipFlowLines {
  * short of the others with an empty corner after it. Six chips on a phone go three and three; where
  * all of them fit on one line, they take one line. At a text size where not even two fit side by
  * side, they flow as a [ChipFlow] lays them out. Picking a chip changes no chip's width, so nothing
- * moves. Give each of its [ChoiceChip]s `inGrid`, which centres the text in its column.
+ * moves; a chip whose text changes with the pick keeps room for both (`roomFor`). Give each of its
+ * [ChoiceChip]s `inGrid`, which centres the text in its column.
  */
 @Composable
 fun ChipGrid(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
@@ -939,10 +954,15 @@ internal object ChipGridLines {
 }
 
 /**
- * Its intrinsic sizes are Compose's own, which run [measure] with the chips' intrinsic sizes: a row
- * sized by `IntrinsicSize.Min` gets the height of the grid's lines at its width (TipChipsUiTest).
+ * Its intrinsic heights and its widest are Compose's own, which run [measure] with the chips'
+ * intrinsic sizes: a row sized by `IntrinsicSize.Min` gets the height of the grid's lines at its
+ * width (TipChipsUiTest), and the widest is all of the chips on one line.
  */
 private object ChipGridPolicy : MeasurePolicy {
+    // The narrowest it can be is one chip to a line, each as wide as it asks to be.
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int): Int =
+        measurables.maxOfOrNull { it.maxIntrinsicWidth(height) } ?: 0
+
     override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
         val gap = ChipGap.roundToPx()
         val asked = measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) }
@@ -1013,6 +1033,7 @@ private fun Chip(
     wraps: Boolean = false,
     dashed: Boolean = false,
     inGrid: Boolean = false,
+    roomFor: String? = null,
 ) {
     val container by animateColorAsState(
         if (highlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -1039,7 +1060,18 @@ private fun Chip(
             if (icon != null) {
                 Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = content)
             }
-            Text(text, style = MaterialTheme.typography.labelMedium, color = content, maxLines = if (wraps) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
+            val label: @Composable (String, Modifier) -> Unit = { shown, textModifier ->
+                Text(shown, textModifier, style = MaterialTheme.typography.labelMedium, color = content, maxLines = if (wraps) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (roomFor == null) {
+                label(text, Modifier)
+            } else {
+                Box(contentAlignment = Alignment.Center) {
+                    // Only holds the room: not drawn, and not read out.
+                    label(roomFor, Modifier.alpha(0f).clearAndSetSemantics {})
+                    label(text, Modifier)
+                }
+            }
         }
     }
 }

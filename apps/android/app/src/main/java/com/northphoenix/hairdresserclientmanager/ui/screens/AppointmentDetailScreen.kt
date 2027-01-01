@@ -1545,10 +1545,13 @@ internal fun TotalsCard(
                 }
                 // A Tip of her own shows on this chip, which opens the field to change it.
                 val ownTip = tip?.takeUnless(AppointmentTotals::isTipChoice)
+                val other = stringResource(R.string.appointment_tip_other)
                 ChoiceChip(
-                    ownTip?.let(Money::formatShort) ?: stringResource(R.string.appointment_tip_other),
+                    ownTip?.let(Money::formatShort) ?: other,
                     selected = ownTip != null || tipFieldOpen,
                     inGrid = true,
+                    // As wide with her own amount as with «Другая…», so the grid's lines stay as they were.
+                    roomFor = other,
                     onClick = { onTipFieldOpen(!tipFieldOpen) },
                 )
             }

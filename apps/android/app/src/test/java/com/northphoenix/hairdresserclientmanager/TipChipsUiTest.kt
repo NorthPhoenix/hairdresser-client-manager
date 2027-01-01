@@ -62,7 +62,10 @@ class TipChipsUiTest {
     /** The Tips the card was asked to save, in order. */
     private val saved = mutableListOf<Long?>()
 
-    private val visit = Appointment(
+    /** Each time the card asked to open (true) or close (false) the field for a Tip of her own. */
+    private val fieldOpened = mutableListOf<Boolean>()
+
+    private val completed = Appointment(
         id = "a1",
         primaryClientId = "c1",
         primaryClientName = "Анна Петрова",
@@ -79,7 +82,7 @@ class TipChipsUiTest {
     private val other get() = string(R.string.appointment_tip_other)
 
     /** The card as the Appointment screen shows it, inside its padding, with "Bold text" on or off. */
-    private fun show(appointment: Appointment = visit, bold: Boolean = true, fontScale: Float? = null) {
+    private fun show(appointment: Appointment = completed, bold: Boolean = true, fontScale: Float? = null) {
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale ?: density.fontScale)) {
@@ -94,7 +97,7 @@ class TipChipsUiTest {
                                 tipText = "",
                                 onTipText = {},
                                 tipFieldOpen = false,
-                                onTipFieldOpen = {},
+                                onTipFieldOpen = { fieldOpened += it },
                                 onSaveTip = { saved += it },
                                 tipSuggestionCents = null,
                                 onTakeTipSuggestion = {},
@@ -184,10 +187,30 @@ class TipChipsUiTest {
 
     @Test
     fun aTipOfHerOwnShowsOnTheLastChipWhichIsPicked() {
-        show(visit.copy(tipCents = 5500))
+        show(completed.copy(tipCents = 5500))
 
         assertEquals(listOf(listOf(none, "$5", "$10"), listOf("$15", "$20", "$55")), lines(listOf(none, "$5", "$10", "$15", "$20", "$55")))
         compose.onNodeWithText("$55").assertIsSelected()
+    }
+
+    @Test
+    @Config(qualifiers = "ru-w411dp-h914dp-420dpi")
+    fun aTipOfHerOwnMovesNoChipOnAWiderPhone() {
+        // Every amount chip asks only for the 48 dp of a control: without room kept for «Другая…»,
+        // all six would fit on one line of this card once «$25» took its place, and every chip would move.
+        show(completed.copy(tipCents = 2500), bold = false)
+        val own = listOf(none, "$5", "$10", "$15", "$20", "$25")
+
+        assertEquals(listOf(listOf(none, "$5", "$10"), listOf("$15", "$20", "$25")), lines(own))
+        assertEqualWidths(own)
+    }
+
+    @Test
+    fun aTipOfHerOwnKeepsTwoColumnsWhereOtherNeedsThem() {
+        // At 1.3 times the text size «Другая…» needs more than a third of the card, so two columns, also with «$25» on it.
+        show(completed.copy(tipCents = 2500), fontScale = 1.3f)
+
+        assertEquals(listOf(listOf(none, "$5"), listOf("$10", "$15"), listOf("$20", "$25")), lines(listOf(none, "$5", "$10", "$15", "$20", "$25")))
     }
 
     @Test
@@ -196,8 +219,11 @@ class TipChipsUiTest {
 
         compose.onNodeWithText("$10").performClick()
         compose.onNodeWithText(none).performClick()
+        compose.onNodeWithText(other).performClick()
 
         assertEquals(listOf(1000L, null), saved)
+        // «Другая…» opens the field for an amount of her own, and each amount chip closed it.
+        assertEquals(listOf(false, false, true), fieldOpened)
     }
 
     @Test
