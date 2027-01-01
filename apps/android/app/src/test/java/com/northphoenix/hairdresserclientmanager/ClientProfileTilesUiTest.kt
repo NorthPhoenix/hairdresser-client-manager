@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertAll
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -108,8 +109,9 @@ class ClientProfileTilesUiTest {
         assertEquals("«Обычно» beside «Последний визит»", top("Последний визит"), top("Обычно"), 0.5f)
         assertEquals("«Визитов» beside «Последний визит»", top("Последний визит"), top("Визитов"), 0.5f)
         // Words go on to the next line whole, never broken inside.
-        for (word in listOf("Последний", "месяцев")) {
-            compose.onAllNodesWithText(word, substring = true, useUnmergedTree = true).assertAll(noWordBrokenInside)
+        // «Последний визит»; «11 месяцев назад» and «раз в 11 месяцев».
+        for ((word, count) in listOf("Последний" to 1, "месяцев" to 2)) {
+            compose.onAllNodesWithText(word, substring = true, useUnmergedTree = true).assertCountEquals(count).assertAll(noWordBrokenInside)
         }
     }
 

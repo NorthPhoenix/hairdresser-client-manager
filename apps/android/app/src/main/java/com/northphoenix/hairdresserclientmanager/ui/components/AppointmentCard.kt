@@ -249,9 +249,9 @@ private fun CardQuestionBox(question: CardQuestion) {
 /**
  * The outcomes a card offers, under a hairline. Each chip is read out with the Client the card is
  * of, as the chips of several cards sound alike. Only 'Completed', the usual one, has an icon. The
- * three go on one line: with that icon where they fit so (a phone from about 372 dp wide, at the
- * usual font size), without it where only that makes them fit (a 360 dp phone, also with bold
- * text), and on to the next line, icon and all, where they do not fit even so (a large font size).
+ * three go on one line: with that icon where they fit so (as on a 411 dp phone at the usual font
+ * size), without it where only that makes them fit (as on a 360 dp phone, also with bold text), and
+ * on to the next line, icon and all, where they do not fit even so (as at a large font size).
  */
 @Composable
 private fun OutcomeChips(name: String, onOutcome: (AppointmentStatus) -> Unit, modifier: Modifier = Modifier) {
@@ -323,10 +323,19 @@ private object IconIfRoomPolicy : MeasurePolicy {
         measurables.last().maxIntrinsicWidth(height) + if (measurables.size > 1) measurables.first().maxIntrinsicWidth(height) + gap.roundToPx() else 0
 
     override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int =
-        measurables.maxOf { it.minIntrinsicHeight(width) }
+        shownAt(measurables, width).maxOf { it.minIntrinsicHeight(width) }
 
     override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int =
-        measurables.maxOf { it.maxIntrinsicHeight(width) }
+        shownAt(measurables, width).maxOf { it.maxIntrinsicHeight(width) }
+
+    /** What is shown in [width]: the label, and the icon too where there is room for both, as measure() decides. */
+    private fun Density.shownAt(measurables: List<IntrinsicMeasurable>, width: Int): List<IntrinsicMeasurable> {
+        val text = measurables.last()
+        val icon = measurables.takeIf { it.size > 1 }?.first()
+        val room = icon != null && icon.maxIntrinsicWidth(Constraints.Infinity).toLong() + gap.roundToPx() + text.maxIntrinsicWidth(Constraints.Infinity) <= width
+
+        return if (room) listOf(icon!!, text) else listOf(text)
+    }
 }
 
 /**
