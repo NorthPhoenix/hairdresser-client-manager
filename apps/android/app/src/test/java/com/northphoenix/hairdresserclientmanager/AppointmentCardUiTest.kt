@@ -78,6 +78,14 @@ class AppointmentCardUiTest {
         }
     }
 
+    /** How far into its chip the label of [outcome] starts: the chip's padding, and after it the icon and its gap when the icon is shown. */
+    private fun labelInset(outcome: String): Float {
+        val chip = compose.onNodeWithContentDescription("$outcome, Анна Петрова").getUnclippedBoundsInRoot()
+        val label = compose.onNodeWithText(outcome, useUnmergedTree = true).getUnclippedBoundsInRoot()
+
+        return (label.left - chip.left).value
+    }
+
     @Test
     fun anOutcomeChipGivesTheOutcomeWithoutOpeningTheAppointment() {
         showCard {
@@ -104,6 +112,26 @@ class AppointmentCardUiTest {
         val noShow = compose.onNodeWithContentDescription("Неявка, Анна Петрова").getUnclippedBoundsInRoot()
 
         assertEquals(completed.top.value, noShow.top.value, 0.5f)
+        // With the icon before «Завершена»: 12 dp of padding, the 16 dp icon and 6 dp between them.
+        assertEquals(34f, labelInset("Завершена"), 0.5f)
+    }
+
+    @Test
+    // A 360 dp phone at the usual font size, as a screen of 1080 px at 480 dpi, with bold text on.
+    @Config(qualifiers = "ru-w360dp-h772dp-480dpi")
+    fun theThreeOutcomeChipsFitOnOneLineOfA360DpPhoneWithBoldTextWithoutTheIcon() {
+        showCard {
+            BoldText { AppointmentCard(appointment, onClick = {}, onOutcome = {}) }
+        }
+        val completed = compose.onNodeWithContentDescription("Завершена, Анна Петрова").getUnclippedBoundsInRoot()
+        val noShow = compose.onNodeWithContentDescription("Неявка, Анна Петрова").getUnclippedBoundsInRoot()
+
+        assertEquals("«Неявка» on the line of «Завершена»", completed.top.value, noShow.top.value, 0.5f)
+        // No icon before «Завершена», only the chip's padding: that is what makes the three fit.
+        assertEquals(12f, labelInset("Завершена"), 0.5f)
+        for (label in listOf("Завершена", "Отменена", "Неявка")) {
+            compose.onNodeWithText(label, useUnmergedTree = true).assert(isWholeOnOneLine)
+        }
     }
 
     @Test
@@ -116,6 +144,8 @@ class AppointmentCardUiTest {
         val noShow = compose.onNodeWithContentDescription("Неявка, Анна Петрова").getUnclippedBoundsInRoot()
 
         assertTrue("«Неявка» on a line under «Завершена»", noShow.top >= completed.bottom)
+        // Leaving the icon out would not make them fit, so it stays.
+        assertEquals(34f, labelInset("Завершена"), 0.5f)
         // Each label still whole on its chip (a chip's label is cut, not wrapped, when it is too wide).
         for (label in listOf("Завершена", "Отменена", "Неявка")) {
             compose.onNodeWithText(label, useUnmergedTree = true).assert(isWholeOnOneLine)

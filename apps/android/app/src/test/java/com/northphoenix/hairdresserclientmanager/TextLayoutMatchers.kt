@@ -21,3 +21,18 @@ val isWholeOnOneLine = SemanticsMatcher("whole on one line") { node ->
             layout.getLineRight(0) <= layout.size.width + 0.5f
     }
 }
+
+/** Text that goes on to another line only between words (after a space), never inside a word. */
+val noWordBrokenInside = SemanticsMatcher("no word broken inside") { node ->
+    val layouts = mutableListOf<TextLayoutResult>()
+    node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+    layouts.single().let { layout ->
+        val text = layout.layoutInput.text.text
+
+        (0 until layout.lineCount - 1).all { line ->
+            val end = layout.getLineEnd(line)
+
+            text.getOrNull(end - 1)?.isWhitespace() == true || text.getOrNull(end)?.isWhitespace() == true
+        }
+    }
+}
