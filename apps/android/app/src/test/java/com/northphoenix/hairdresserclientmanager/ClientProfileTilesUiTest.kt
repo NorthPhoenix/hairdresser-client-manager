@@ -3,13 +3,17 @@ package com.northphoenix.hairdresserclientmanager
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertAll
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import com.northphoenix.hairdresserclientmanager.data.ClientProfile
 import com.northphoenix.hairdresserclientmanager.data.Language
@@ -69,6 +73,23 @@ class ClientProfileTilesUiTest {
     }
 
     private fun top(text: String) = compose.onNodeWithText(text, substring = true, useUnmergedTree = true).getUnclippedBoundsInRoot().top.value
+
+    @Test
+    fun boldTextDrawsTheLabelsWider() {
+        // Else the tests here would pass without trying bold text at all.
+        compose.setContent {
+            HcmTheme {
+                Column {
+                    Text("Позвонить", style = MaterialTheme.typography.labelLarge, modifier = Modifier.testTag("regular"))
+                    BoldText { Text("Позвонить", style = MaterialTheme.typography.labelLarge, modifier = Modifier.testTag("bold")) }
+                }
+            }
+        }
+        val regular = compose.onNodeWithTag("regular").getUnclippedBoundsInRoot()
+        val bold = compose.onNodeWithTag("bold").getUnclippedBoundsInRoot()
+
+        assertTrue("bold wider than regular", bold.right - bold.left > regular.right - regular.left)
+    }
 
     @Test
     fun callTextAndTheMapStaySideBySideOnA360DpPhoneWithBoldText() {

@@ -42,7 +42,6 @@ import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
-import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -333,38 +332,52 @@ private object IconIfRoomPolicy : MeasurePolicy {
 /**
  * The outcome chips [gap] apart: on one line each as wide as it asks to be when they fit so; on one
  * line each as narrow as it goes (the icon left out) when only that makes them fit; otherwise each
- * as wide as it asks to be, going on to the next line where the line is full.
+ * as wide as it asks to be, going on to the next line where the line is full. The intrinsic sizes
+ * follow the same rule, so a card sized by them (IntrinsicSize) is as tall as the chips it shows.
  */
 private object OutcomeChipsPolicy : MeasurePolicy {
     private val gap = 8.dp
 
-    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
-        val gap = gap.roundToPx()
-        val gaps = gap * (measurables.size - 1).coerceAtLeast(0)
-        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+    /**
+     * The width each chip has on a line of [maxWidth]: its narrowest when only that puts all of them
+     * on one line, else its widest, at most the line.
+     */
+    private fun Density.widths(measurables: List<IntrinsicMeasurable>, maxWidth: Int): List<Int> {
+        val gaps = gap.roundToPx() * (measurables.size - 1).coerceAtLeast(0)
+        val widest = measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) }
         val narrowest = measurables.map { it.minIntrinsicWidth(Constraints.Infinity) }
-        val narrowOnOneLine = constraints.hasBoundedWidth &&
-            measurables.sumOf { it.maxIntrinsicWidth(Constraints.Infinity) } + gaps > constraints.maxWidth &&
-            narrowest.sum() + gaps <= constraints.maxWidth
-        val placeables = measurables.mapIndexed { index, measurable ->
-            measurable.measure(if (narrowOnOneLine) loose.copy(maxWidth = narrowest[index]) else loose)
-        }
+        val narrowOnOneLine = maxWidth != Constraints.Infinity && widest.sum() + gaps > maxWidth && narrowest.sum() + gaps <= maxWidth
 
-        // Lines: each chip after the last one on its line while it fits there, else on a new line.
-        val lines = mutableListOf(mutableListOf<Placeable>())
+        return if (narrowOnOneLine) narrowest else widest.map { minOf(it, maxWidth) }
+    }
+
+    /** The chips of these [widths], by index, line by line: each after the last one on its line while it fits there. */
+    private fun Density.lines(widths: List<Int>, maxWidth: Int): List<List<Int>> {
+        val gap = gap.roundToPx()
+        val lines = mutableListOf(mutableListOf<Int>())
         var lineWidth = 0
 
-        placeables.forEach { placeable ->
-            if (lines.last().isNotEmpty() && lineWidth + gap + placeable.width > constraints.maxWidth) {
-                lines += mutableListOf<Placeable>()
+        widths.forEachIndexed { index, width ->
+            if (lines.last().isNotEmpty() && lineWidth.toLong() + gap + width > maxWidth) {
+                lines += mutableListOf<Int>()
                 lineWidth = 0
             }
-            lineWidth += (if (lines.last().isEmpty()) 0 else gap) + placeable.width
-            lines.last() += placeable
+            lineWidth += (if (lines.last().isEmpty()) 0 else gap) + width
+            lines.last() += index
         }
 
-        val lineHeights = lines.map { line -> line.maxOfOrNull { it.height } ?: 0 }
-        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else placeables.sumOf { it.width } + gaps
+        return lines
+    }
+
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        val gap = gap.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val placeables = widths(measurables, constraints.maxWidth).mapIndexed { index, width ->
+            measurables[index].measure(loose.copy(maxWidth = width))
+        }
+        val lines = lines(placeables.map { it.width }, constraints.maxWidth)
+        val lineHeights = lines.map { line -> line.maxOfOrNull { placeables[it].height } ?: 0 }
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else placeables.sumOf { it.width } + gap * (placeables.size - 1).coerceAtLeast(0)
         val height = (lineHeights.sum() + gap * (lines.size - 1)).coerceIn(constraints.minHeight, constraints.maxHeight)
 
         return layout(width.coerceAtLeast(constraints.minWidth), height) {
@@ -373,13 +386,37 @@ private object OutcomeChipsPolicy : MeasurePolicy {
             lines.forEachIndexed { index, line ->
                 var x = 0
 
-                line.forEach { placeable ->
+                line.forEach { chip ->
+                    val placeable = placeables[chip]
+
                     placeable.placeRelative(x, y + (lineHeights[index] - placeable.height) / 2)
                     x += placeable.width + gap
                 }
                 y += lineHeights[index] + gap
             }
         }
+    }
+
+    /** The narrowest the chips go: each on a line of its own, as narrow as it goes. */
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int): Int =
+        measurables.maxOfOrNull { it.minIntrinsicWidth(height) } ?: 0
+
+    /** The widest they ask to be: all on one line, each as wide as it asks to be. */
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int): Int =
+        measurables.sumOf { it.maxIntrinsicWidth(height) } + gap.roundToPx() * (measurables.size - 1).coerceAtLeast(0)
+
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int =
+        heightAt(measurables, width) { measurable, chipWidth -> measurable.minIntrinsicHeight(chipWidth) }
+
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int =
+        heightAt(measurables, width) { measurable, chipWidth -> measurable.maxIntrinsicHeight(chipWidth) }
+
+    /** How tall the chips are on lines of [width], each line as tall as its tallest chip by [heightOf]. */
+    private fun Density.heightAt(measurables: List<IntrinsicMeasurable>, width: Int, heightOf: (IntrinsicMeasurable, Int) -> Int): Int {
+        val widths = widths(measurables, width)
+        val lines = lines(widths, width)
+
+        return lines.sumOf { line -> line.maxOfOrNull { heightOf(measurables[it], widths[it]) } ?: 0 } + gap.roundToPx() * (lines.size - 1)
     }
 }
 
