@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -16,9 +17,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -81,8 +84,12 @@ class TipChipsUiTest {
     private val none get() = string(R.string.appointment_tip_none)
     private val other get() = string(R.string.appointment_tip_other)
 
-    /** The card as the Appointment screen shows it, inside its padding, with "Bold text" on or off. */
+    /**
+     * The card as the Appointment screen shows it, inside its padding, with "Bold text" on or off.
+     * A Tip it saves is the Appointment's at once, as the screen has it once the save is back.
+     */
     private fun show(appointment: Appointment = completed, bold: Boolean = true, fontScale: Float? = null) {
+        val shown = mutableStateOf(appointment)
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale ?: density.fontScale)) {
@@ -90,7 +97,7 @@ class TipChipsUiTest {
                     Box(Modifier.padding(horizontal = ScreenPadding)) {
                         BoldTextWhen(bold) {
                             TotalsCard(
-                                appointment = appointment,
+                                appointment = shown.value,
                                 overrideText = "",
                                 onOverrideText = {},
                                 onSaveOverride = {},
@@ -98,7 +105,10 @@ class TipChipsUiTest {
                                 onTipText = {},
                                 tipFieldOpen = false,
                                 onTipFieldOpen = { fieldOpened += it },
-                                onSaveTip = { saved += it },
+                                onSaveTip = {
+                                    saved += it
+                                    shown.value = shown.value.copy(tipCents = it)
+                                },
                                 tipSuggestionCents = null,
                                 onTakeTipSuggestion = {},
                                 onRefuseTipSuggestion = {},
@@ -191,6 +201,10 @@ class TipChipsUiTest {
 
         assertEquals(listOf(listOf(none, "$5", "$10"), listOf("$15", "$20", "$55")), lines(listOf(none, "$5", "$10", "$15", "$20", "$55")))
         compose.onNodeWithText("$55").assertIsSelected()
+        assertWhole(listOf("$55"))
+        // The room kept for «Другая…» is not read out: the chip is «$55» only.
+        compose.onAllNodesWithText(other).assertCountEquals(0)
+        compose.onAllNodesWithText(other, useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test
@@ -203,6 +217,20 @@ class TipChipsUiTest {
 
         assertEquals(listOf(listOf(none, "$5", "$10"), listOf("$15", "$20", "$25")), lines(own))
         assertEqualWidths(own)
+    }
+
+    @Test
+    @Config(qualifiers = "ru-w411dp-h914dp-420dpi")
+    fun pickingAnAmountInPlaceOfHerOwnMovesNoChip() {
+        show(completed.copy(tipCents = 2500), bold = false)
+        val before = listOf(none, "$5", "$10", "$15", "$20").associateWith { chip(it) } + (other to chip("$25"))
+
+        compose.onNodeWithText("$10").performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf(1000L), saved)
+        compose.onNodeWithText("$10").assertIsSelected()
+        before.forEach { (text, bounds) -> assertEquals(text, bounds, chip(text)) }
     }
 
     @Test
