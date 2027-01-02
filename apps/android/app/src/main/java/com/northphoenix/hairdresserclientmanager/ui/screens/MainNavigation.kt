@@ -1,6 +1,7 @@
 package com.northphoenix.hairdresserclientmanager.ui.screens
 
 import android.net.Uri
+import android.os.Bundle
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -60,6 +61,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.northphoenix.hairdresserclientmanager.R
+import com.northphoenix.hairdresserclientmanager.data.AppointmentCreateSource
 import com.northphoenix.hairdresserclientmanager.data.LocationType
 import com.northphoenix.hairdresserclientmanager.domain.ImportedContact
 import com.northphoenix.hairdresserclientmanager.state.AppViewModel
@@ -71,7 +73,7 @@ import com.northphoenix.hairdresserclientmanager.ui.theme.HcmColors
 import java.time.LocalDate
 import kotlinx.coroutines.delay
 
-private object Routes {
+internal object Routes {
     const val MAIN = "main"
 
     /** Set on the main screen's entry by a screen above it, before going back to it: the tab it then shows. */
@@ -81,7 +83,7 @@ private object Routes {
     const val RELEASES = "releases"
     const val CALENDAR_INTEGRATION = "calendar-integration"
     const val APPOINTMENT = "appointment/{id}"
-    const val NEW_APPOINTMENT = "appointment-new?date={date}&client={client}&others={others}&place={place}&address={address}"
+    const val NEW_APPOINTMENT = "appointment-new?date={date}&client={client}&others={others}&place={place}&address={address}&source={source}"
 
     /**
      * The Client editor: a new Client without an id, an existing one with it. A new Client can open
@@ -106,9 +108,11 @@ private object Routes {
 
     /**
      * [clientId], [place] and [address] are what "Book again" on a Client Profile opens the form
-     * with; on an Appointment's screen, [others] too: the Appointment's other Clients.
+     * with; on an Appointment's screen, [others] too: the Appointment's other Clients. [source] is
+     * where it is opened from, for the server's log.
      */
     fun newAppointment(
+        source: AppointmentCreateSource,
         date: LocalDate?,
         clientId: String? = null,
         place: LocationType? = null,
@@ -121,10 +125,21 @@ private object Routes {
             others.takeIf { it.isNotEmpty() }?.let { ids -> "others=" + ids.joinToString(OTHERS_SEPARATOR) { Uri.encode(it) } },
             place?.let { "place=" + it.name },
             address?.let { "address=" + Uri.encode(it) },
+            "source=" + source.name,
         )
 
-        return "appointment-new" + if (arguments.isEmpty()) "" else arguments.joinToString("&", prefix = "?")
+        // Never empty: the source is always there.
+        return "appointment-new" + arguments.joinToString("&", prefix = "?")
     }
+
+    /** The arguments of [NEW_APPOINTMENT], each one null when [newAppointment] left it out. */
+    val newAppointmentArguments = listOf("date", "client", "others", "place", "address", "source").map { name ->
+        navArgument(name) { type = NavType.StringType; nullable = true; defaultValue = null }
+    }
+
+    /** Where the form of [NEW_APPOINTMENT] with these [arguments] was opened from; null for a value this version does not know. */
+    fun sourceOf(arguments: Bundle?): AppointmentCreateSource? =
+        arguments?.getString("source")?.let { source -> AppointmentCreateSource.entries.firstOrNull { it.name == source } }
 
     fun client(id: String?) = "client" + (id?.let { "?id=$it" } ?: "")
 
@@ -206,7 +221,7 @@ fun MainNavigation(viewModel: AppViewModel) {
                 navController.popBackStack()
             }
             if (step != BookNewClient.Step.NONE) {
-                navController.navigate(Routes.newAppointment(null, clientId))
+                navController.navigate(Routes.newAppointment(AppointmentCreateSource.CLIENT_SAVED_NOTICE, null, clientId))
             }
         }
     }
@@ -269,7 +284,16 @@ fun MainNavigation(viewModel: AppViewModel) {
                 } else {
                     { again ->
                         navController.from(entry) {
-                            navigate(Routes.newAppointment(null, again.primaryClientId, again.place.locationType, again.place.address, again.additionalClientIds))
+                            navigate(
+                                Routes.newAppointment(
+                                    AppointmentCreateSource.APPOINTMENT_AGAIN,
+                                    null,
+                                    again.primaryClientId,
+                                    again.place.locationType,
+                                    again.place.address,
+                                    again.additionalClientIds,
+                                ),
+                            )
                         }
                     }
                 },
@@ -277,12 +301,7 @@ fun MainNavigation(viewModel: AppViewModel) {
                 onOpened = { entry.savedStateHandle[Routes.ADD_SERVICES] = false },
             )
         }
-        composable(
-            Routes.NEW_APPOINTMENT,
-            arguments = listOf("date", "client", "others", "place", "address").map { name ->
-                navArgument(name) { type = NavType.StringType; nullable = true; defaultValue = null }
-            },
-        ) { entry ->
+        composable(Routes.NEW_APPOINTMENT, arguments = Routes.newAppointmentArguments) { entry ->
             NewAppointmentScreen(
                 viewModel = viewModel,
                 initialDate = entry.arguments?.getString("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
@@ -290,6 +309,7 @@ fun MainNavigation(viewModel: AppViewModel) {
                 initialAdditionalClientIds = entry.arguments?.getString("others")?.split(Routes.OTHERS_SEPARATOR)?.filter { it.isNotBlank() }.orEmpty(),
                 initialLocationType = entry.arguments?.getString("place")?.let { place -> LocationType.entries.firstOrNull { it.name == place } },
                 initialAddress = entry.arguments?.getString("address"),
+                source = Routes.sourceOf(entry.arguments),
                 onBack = { navController.from(entry) { popBackStack() } },
                 onCreated = { appointment ->
                     navController.from(entry) {
@@ -347,9 +367,9 @@ fun MainNavigation(viewModel: AppViewModel) {
                 clientId = clientId,
                 onBack = { navController.from(entry) { popBackStack() } },
                 onEdit = { navController.from(entry) { navigate(Routes.client(clientId)) } },
-                onBookAgain = { rebooking ->
+                onBookAgain = { rebooking, again ->
                     navController.from(entry) {
-                        navigate(Routes.newAppointment(null, clientId, rebooking?.locationType, rebooking?.address))
+                        navigate(Routes.newAppointment(AppointmentCreateSource.ofProfileButton(again), null, clientId, rebooking?.locationType, rebooking?.address))
                     }
                 },
                 onOpenAppointment = { id -> navController.from(entry) { navigate(Routes.appointment(id)) } },
@@ -473,8 +493,8 @@ private fun MainScreen(viewModel: AppViewModel, open: (route: String) -> Unit, o
         },
         floatingActionButton = {
             when (tab) {
-                MainTab.TODAY -> NewFab(stringResource(R.string.new_appointment_title), Icons.Rounded.Add) { open(Routes.newAppointment(null)) }
-                MainTab.CALENDAR -> NewFab(stringResource(R.string.new_appointment_title), Icons.Rounded.Add) { open(Routes.newAppointment(calendarDate)) }
+                MainTab.TODAY -> NewFab(stringResource(R.string.new_appointment_title), Icons.Rounded.Add) { open(Routes.newAppointment(AppointmentCreateSource.HOME, null)) }
+                MainTab.CALENDAR -> NewFab(stringResource(R.string.new_appointment_title), Icons.Rounded.Add) { open(Routes.newAppointment(AppointmentCreateSource.CALENDAR, calendarDate)) }
                 MainTab.CLIENTS -> NewFab(stringResource(R.string.new_client_action), Icons.Rounded.PersonAddAlt1) { open(Routes.client(null)) }
                 MainTab.PROFILE -> Unit
             }

@@ -358,6 +358,7 @@ class HcmApi(
         requestKey: String,
         // The at-home address is saved as the primary Client's too, when that Client has none.
         saveAddressToClient: Boolean = false,
+        source: AppointmentCreateSource? = null,
     ): CreateAppointmentResult =
         trpc.mutation(
             "appointment.create",
@@ -372,6 +373,8 @@ class HcmApi(
                 // Sent only when asked: a server from before it reads nothing from it.
                 if (saveAddressToClient) put("saveAddressToClient", true)
                 put(REQUEST_KEY, requestKey)
+                // For the server's log only: a server from before it reads nothing from it.
+                source?.let { put("source", it.wire) }
             },
         )
 

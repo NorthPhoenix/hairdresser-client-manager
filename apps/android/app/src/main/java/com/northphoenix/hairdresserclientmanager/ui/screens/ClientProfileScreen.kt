@@ -88,7 +88,8 @@ fun ClientProfileScreen(
     clientId: String,
     onBack: () -> Unit,
     onEdit: () -> Unit,
-    onBookAgain: (ClientVisits.Rebooking?) -> Unit,
+    // With whether the button said «Записать снова» rather than «Записать».
+    onBookAgain: (ClientVisits.Rebooking?, Boolean) -> Unit,
     onOpenAppointment: (String) -> Unit,
     onMerged: (keptId: String) -> Unit = {},
     onOpenClient: (String) -> Unit = {},
@@ -180,7 +181,7 @@ fun ClientProfileScreen(
             // Until the history has loaded there is no last visit to go by, and the form opens as it always does.
             PrimaryButton(
                 stringResource(if (booksAgain) R.string.client_book_again else R.string.client_book),
-                onClick = { onBookAgain(entries?.let { ClientVisits.rebooking(it, client.id) }) },
+                onClick = { onBookAgain(entries?.let { ClientVisits.rebooking(it, client.id) }, booksAgain) },
                 modifier = Modifier.fillMaxWidth(),
                 icon = Icons.Rounded.Add,
             )
