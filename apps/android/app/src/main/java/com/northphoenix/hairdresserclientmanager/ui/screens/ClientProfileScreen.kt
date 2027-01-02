@@ -330,9 +330,10 @@ private fun MissingClient(viewModel: AppViewModel, clientId: String, onBack: () 
 /**
  * Call, text and the map, each only when the Client has what it needs: a phone with a digit to
  * dial, an address. Each opens the app on the device that does it; nothing is sent from here.
+ * Internal for its test (ClientProfileTilesUiTest).
  */
 @Composable
-private fun QuickActions(client: ClientProfile, onFailed: (Int) -> Unit) {
+internal fun QuickActions(client: ClientProfile, onFailed: (Int) -> Unit) {
     val context = LocalContext.current
     val number = ClientReminder.recipient(client.phone)
     val address = OneLine.address(client.address)
@@ -371,7 +372,9 @@ private fun QuickAction(icon: ImageVector, label: String, onClick: () -> Unit) {
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp),
+            // Little room at the sides: the label is centred in the tile's share of the width anyway, and this
+            // is what lets «Позвонить» in bold text fit a third of a 360 dp phone, so the three stay side by side.
+            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -381,9 +384,12 @@ private fun QuickAction(icon: ImageVector, label: String, onClick: () -> Unit) {
     }
 }
 
-/** Last visit, how often the Client usually comes (from two visit days on), and the number of visits. */
+/**
+ * Last visit, how often the Client usually comes (from two visit days on), and the number of visits.
+ * Internal for its test (ClientProfileTilesUiTest).
+ */
 @Composable
-private fun VisitStats(summary: ClientVisits.Summary, today: LocalDate) {
+internal fun VisitStats(summary: ClientVisits.Summary, today: LocalDate) {
     Tiles {
         StatTile(
             stringResource(R.string.client_stat_last_visit),
@@ -425,7 +431,9 @@ private fun spanEvery(span: ClientVisits.Span): String {
 @Composable
 private fun StatTile(label: String, value: String) {
     // Read out as one: "Last visit, 7 weeks ago".
-    HcmCard(Modifier.semantics(mergeDescendants = true) {}, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
+    // 10 dp at the sides lets the longest word, «Последний» (with the space after it, as Compose measures
+    // it), fit a third of a 360 dp phone in bold text, so the three figures stay side by side there.
+    HcmCard(Modifier.semantics(mergeDescendants = true) {}, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FieldLabel(label)
             Text(value, style = MaterialTheme.typography.titleMedium)

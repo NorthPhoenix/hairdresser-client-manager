@@ -248,42 +248,184 @@ private fun CardQuestionBox(question: CardQuestion) {
 
 /**
  * The outcomes a card offers, under a hairline. Each chip is read out with the Client the card is
- * of, as the chips of several cards sound alike. Only 'Completed', the usual one, has an icon: so
- * the three fit on one line of a phone at the usual font size, and go on to the next one beyond it.
+ * of, as the chips of several cards sound alike. Only 'Completed', the usual one, has an icon. The
+ * three go on one line: with that icon where they fit so (as on a 411 dp phone at the usual font
+ * size), without it where only that makes them fit (as on a 360 dp phone, also with bold text), and
+ * on to the next line, icon and all, where they do not fit even so (as at a large font size).
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OutcomeChips(name: String, onOutcome: (AppointmentStatus) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Hairline()
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            HomeOutcomes.choices.forEach { outcome ->
-                val label = stringResource(outcome.label)
-                val description = stringResource(R.string.home_outcome_chip_description, label, name)
+        Layout(
+            content = { HomeOutcomes.choices.forEach { outcome -> OutcomeChip(outcome, name, onOutcome) } },
+            measurePolicy = OutcomeChipsPolicy,
+        )
+    }
+}
 
-                Surface(
-                    onClick = { onOutcome(outcome) },
-                    modifier = Modifier.semantics {
-                        role = Role.Button
-                        contentDescription = description
-                    },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                ) {
-                    Row(
-                        Modifier.heightIn(min = 40.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        if (outcome == AppointmentStatus.COMPLETED) {
-                            Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                        }
-                        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                    }
+@Composable
+private fun OutcomeChip(outcome: AppointmentStatus, name: String, onOutcome: (AppointmentStatus) -> Unit) {
+    val label = stringResource(outcome.label)
+    val description = stringResource(R.string.home_outcome_chip_description, label, name)
+
+    Surface(
+        onClick = { onOutcome(outcome) },
+        modifier = Modifier.semantics {
+            role = Role.Button
+            contentDescription = description
+        },
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    ) {
+        Layout(
+            content = {
+                if (outcome == AppointmentStatus.COMPLETED) {
+                    Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                 }
+                Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            },
+            modifier = Modifier.heightIn(min = 40.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            measurePolicy = IconIfRoomPolicy,
+        )
+    }
+}
+
+/**
+ * A chip's label (the last child) after its icon (the first, if there are two) while there is room
+ * for both, and alone where there is room for the label only. The widest it asks to be
+ * (maxIntrinsicWidth) is with the icon; the narrowest (minIntrinsicWidth) is the label alone on its
+ * one line, so that [OutcomeChipsPolicy] can tell whether leaving the icon out makes the chips fit.
+ */
+private object IconIfRoomPolicy : MeasurePolicy {
+    private val gap = 6.dp
+
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val text = measurables.last().measure(loose)
+        val icon = if (measurables.size > 1) measurables.first().measure(loose) else null
+        val gap = gap.roundToPx()
+        val shown = icon?.takeIf { it.width + gap + text.width <= constraints.maxWidth }
+        val width = (if (shown != null) shown.width + gap + text.width else text.width).coerceIn(constraints.minWidth, constraints.maxWidth)
+        val height = maxOf(text.height, shown?.height ?: 0).coerceIn(constraints.minHeight, constraints.maxHeight)
+
+        return layout(width, height) {
+            shown?.placeRelative(0, (height - shown.height) / 2)
+            text.placeRelative(if (shown != null) shown.width + gap else 0, (height - text.height) / 2)
+        }
+    }
+
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int): Int =
+        measurables.last().maxIntrinsicWidth(height)
+
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int): Int =
+        measurables.last().maxIntrinsicWidth(height) + if (measurables.size > 1) measurables.first().maxIntrinsicWidth(height) + gap.roundToPx() else 0
+
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int =
+        shownAt(measurables, width).maxOf { it.minIntrinsicHeight(width) }
+
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int =
+        shownAt(measurables, width).maxOf { it.maxIntrinsicHeight(width) }
+
+    /** What is shown in [width]: the label, and the icon too where there is room for both, as measure() decides. */
+    private fun Density.shownAt(measurables: List<IntrinsicMeasurable>, width: Int): List<IntrinsicMeasurable> {
+        val text = measurables.last()
+        val icon = measurables.takeIf { it.size > 1 }?.first()
+        val room = icon != null && icon.maxIntrinsicWidth(Constraints.Infinity).toLong() + gap.roundToPx() + text.maxIntrinsicWidth(Constraints.Infinity) <= width
+
+        return if (room) listOf(icon!!, text) else listOf(text)
+    }
+}
+
+/**
+ * The outcome chips [gap] apart: on one line each as wide as it asks to be when they fit so; on one
+ * line each as narrow as it goes (the icon left out) when only that makes them fit; otherwise each
+ * as wide as it asks to be, going on to the next line where the line is full. The intrinsic sizes
+ * follow the same rule, so a card sized by them (IntrinsicSize) is as tall as the chips it shows.
+ */
+private object OutcomeChipsPolicy : MeasurePolicy {
+    private val gap = 8.dp
+
+    /**
+     * The width each chip has on a line of [maxWidth]: its narrowest when only that puts all of them
+     * on one line, else its widest, at most the line.
+     */
+    private fun Density.widths(measurables: List<IntrinsicMeasurable>, maxWidth: Int): List<Int> {
+        val gaps = gap.roundToPx() * (measurables.size - 1).coerceAtLeast(0)
+        val widest = measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) }
+        val narrowest = measurables.map { it.minIntrinsicWidth(Constraints.Infinity) }
+        val narrowOnOneLine = maxWidth != Constraints.Infinity && widest.sum() + gaps > maxWidth && narrowest.sum() + gaps <= maxWidth
+
+        return if (narrowOnOneLine) narrowest else widest.map { minOf(it, maxWidth) }
+    }
+
+    /** The chips of these [widths], by index, line by line: each after the last one on its line while it fits there. */
+    private fun Density.lines(widths: List<Int>, maxWidth: Int): List<List<Int>> {
+        val gap = gap.roundToPx()
+        val lines = mutableListOf(mutableListOf<Int>())
+        var lineWidth = 0
+
+        widths.forEachIndexed { index, width ->
+            if (lines.last().isNotEmpty() && lineWidth.toLong() + gap + width > maxWidth) {
+                lines += mutableListOf<Int>()
+                lineWidth = 0
+            }
+            lineWidth += (if (lines.last().isEmpty()) 0 else gap) + width
+            lines.last() += index
+        }
+
+        return lines
+    }
+
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        val gap = gap.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val placeables = widths(measurables, constraints.maxWidth).mapIndexed { index, width ->
+            measurables[index].measure(loose.copy(maxWidth = width))
+        }
+        val lines = lines(placeables.map { it.width }, constraints.maxWidth)
+        val lineHeights = lines.map { line -> line.maxOfOrNull { placeables[it].height } ?: 0 }
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else placeables.sumOf { it.width } + gap * (placeables.size - 1).coerceAtLeast(0)
+        val height = (lineHeights.sum() + gap * (lines.size - 1)).coerceIn(constraints.minHeight, constraints.maxHeight)
+
+        return layout(width.coerceAtLeast(constraints.minWidth), height) {
+            var y = 0
+
+            lines.forEachIndexed { index, line ->
+                var x = 0
+
+                line.forEach { chip ->
+                    val placeable = placeables[chip]
+
+                    placeable.placeRelative(x, y + (lineHeights[index] - placeable.height) / 2)
+                    x += placeable.width + gap
+                }
+                y += lineHeights[index] + gap
             }
         }
+    }
+
+    /** The narrowest the chips go: each on a line of its own, as narrow as it goes. */
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int): Int =
+        measurables.maxOfOrNull { it.minIntrinsicWidth(height) } ?: 0
+
+    /** The widest they ask to be: all on one line, each as wide as it asks to be. */
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int): Int =
+        measurables.sumOf { it.maxIntrinsicWidth(height) } + gap.roundToPx() * (measurables.size - 1).coerceAtLeast(0)
+
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int =
+        heightAt(measurables, width) { measurable, chipWidth -> measurable.minIntrinsicHeight(chipWidth) }
+
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int =
+        heightAt(measurables, width) { measurable, chipWidth -> measurable.maxIntrinsicHeight(chipWidth) }
+
+    /** How tall the chips are on lines of [width], each line as tall as its tallest chip by [heightOf]. */
+    private fun Density.heightAt(measurables: List<IntrinsicMeasurable>, width: Int, heightOf: (IntrinsicMeasurable, Int) -> Int): Int {
+        val widths = widths(measurables, width)
+        val lines = lines(widths, width)
+
+        return lines.sumOf { line -> line.maxOfOrNull { heightOf(measurables[it], widths[it]) } ?: 0 } + gap.roundToPx() * (lines.size - 1)
     }
 }
 
