@@ -69,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -79,7 +80,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -632,10 +639,22 @@ internal fun segmentLabelWidth(width: Dp, options: Int): Dp = (width - SegmentGa
 /**
  * A tappable chip for picking one of a few values inline. A screen reader is told whether it is
  * the chosen one: put the chips of one choice in a `selectableGroup()`. A chip with [wraps] shows
- * all of its text on as many lines as that takes; the others cut it at one line.
+ * all of its text on as many lines as that takes; the others cut it at one line. A chip [inGrid]
+ * is one of a [ChipGrid]'s: its text is in the middle of the column it is given, with as little as
+ * 8 dp at each side, so a column as narrow as the widest text and a little more still takes it.
+ * A chip whose text changes keeps room for [roomFor] too, and is as wide as the wider of the two,
+ * so a text that comes in its place (a Tip of her own where «Другая…» was) moves nothing.
  */
 @Composable
-fun ChoiceChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, wraps: Boolean = false) {
+fun ChoiceChip(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    wraps: Boolean = false,
+    inGrid: Boolean = false,
+    roomFor: String? = null,
+) {
     Chip(
         text,
         highlighted = selected,
@@ -645,6 +664,8 @@ fun ChoiceChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: M
             this.selected = selected
         },
         wraps = wraps,
+        inGrid = inGrid,
+        roomFor = roomFor,
     )
 }
 
@@ -899,6 +920,81 @@ internal object ChipFlowLines {
 }
 
 /**
+ * The chips of one choice, such as the Tip's amounts, in even lines: all equally wide, in as many
+ * columns as fit each chip's text on one line, and never more than fill every line, so no line ends
+ * short of the others with an empty corner after it. Six chips on a phone go three and three; where
+ * all of them fit on one line, they take one line. At a text size where not even two fit side by
+ * side, they flow as a [ChipFlow] lays them out. Picking a chip changes no chip's width, so nothing
+ * moves; a chip whose text changes with the pick keeps room for both (`roomFor`). Give each of its
+ * [ChoiceChip]s `inGrid`, which centres the text in its column.
+ */
+@Composable
+fun ChipGrid(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Layout(content, modifier, ChipGridPolicy)
+}
+
+/** How a [ChipGrid] lays out, apart from drawing. */
+internal object ChipGridLines {
+    /**
+     * How many equal columns chips as wide as [asked] take in [available], [gap] apart: the most
+     * that leave every line full (a number the count divides by) and give each chip at least what
+     * it asks for, and at least two. Null when not even two fit side by side.
+     */
+    fun columns(asked: List<Int>, available: Int, gap: Int): Int? {
+        val widest = asked.maxOrNull() ?: return null
+
+        return (asked.size downTo 2).firstOrNull { columns -> asked.size % columns == 0 && width(available, columns, gap) >= widest }
+    }
+
+    /** The width of each of [columns] columns in [available], [gap] apart. */
+    fun width(available: Int, columns: Int, gap: Int): Int = (available - gap * (columns - 1)) / columns
+
+    /** How wide the chips need to be all on one line in equal columns: each as wide as the widest. */
+    fun oneLine(asked: List<Int>, gap: Int): Int = (asked.maxOrNull() ?: 0) * asked.size + gap * (asked.size - 1).coerceAtLeast(0)
+}
+
+/**
+ * Its intrinsic heights and its widest are Compose's own, which run [measure] with the chips'
+ * intrinsic sizes: a row sized by `IntrinsicSize.Min` gets the height of the grid's lines at its
+ * width (TipChipsUiTest), and the widest is all of the chips on one line.
+ */
+private object ChipGridPolicy : MeasurePolicy {
+    // The narrowest it can be is one chip to a line, each as wide as it asks to be.
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int): Int =
+        measurables.maxOfOrNull { it.maxIntrinsicWidth(height) } ?: 0
+
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        val gap = ChipGap.roundToPx()
+        val asked = measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) }
+        val available = if (constraints.hasBoundedWidth) constraints.maxWidth else ChipGridLines.oneLine(asked, gap)
+        val columns = ChipGridLines.columns(asked, available, gap)
+        val lines = if (columns != null) {
+            val each = ChipGridLines.width(available, columns, gap)
+            measurables.chunked(columns).map { line -> line.map { it.measure(Constraints.fixedWidth(each)) } }
+        } else {
+            ChipFlowLines.lay(asked, available, gap).map { line -> line.map { measurables[it].measure(Constraints(maxWidth = available)) } }
+        }
+        // A grid is as wide as its room, its columns spread over it; a flow as wide as its widest line.
+        val width = (if (columns != null) available else lines.maxOfOrNull { line -> line.sumOf { it.width } + gap * (line.size - 1) } ?: 0)
+            .coerceIn(constraints.minWidth, constraints.maxWidth)
+        val height = (lines.sumOf { line -> line.maxOf { it.height } } + gap * (lines.size - 1).coerceAtLeast(0))
+            .coerceIn(constraints.minHeight, constraints.maxHeight)
+
+        return layout(width, height) {
+            var y = 0
+            lines.forEach { line ->
+                var x = 0
+                line.forEach { chip ->
+                    chip.placeRelative(x, y)
+                    x += chip.width + gap
+                }
+                y += line.maxOf { it.height } + gap
+            }
+        }
+    }
+}
+
+/**
  * A chip that does something when tapped ('Add Client', a chosen Client that the tap takes away
  * again): a button, where a [ChoiceChip] is an option. [description] is read out in place of
  * [text] when the text alone does not say what the tap does.
@@ -928,7 +1024,17 @@ fun ActionChip(
 }
 
 @Composable
-private fun Chip(text: String, highlighted: Boolean, onClick: () -> Unit, modifier: Modifier, icon: ImageVector? = null, wraps: Boolean = false, dashed: Boolean = false) {
+private fun Chip(
+    text: String,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    icon: ImageVector? = null,
+    wraps: Boolean = false,
+    dashed: Boolean = false,
+    inGrid: Boolean = false,
+    roomFor: String? = null,
+) {
     val container by animateColorAsState(
         if (highlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
         label = "chip",
@@ -946,14 +1052,26 @@ private fun Chip(text: String, highlighted: Boolean, onClick: () -> Unit, modifi
         border = if (dashed) null else BorderStroke(if (highlighted) 1.5.dp else 1.dp, border),
     ) {
         Row(
-            Modifier.heightIn(min = 40.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+            Modifier.heightIn(min = 40.dp).padding(horizontal = if (inGrid) 8.dp else 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            // A ChipGrid's column is as wide as the widest chip's text and more: the text goes in the middle.
+            horizontalArrangement = if (inGrid) Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally) else Arrangement.spacedBy(6.dp),
         ) {
             if (icon != null) {
                 Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = content)
             }
-            Text(text, style = MaterialTheme.typography.labelMedium, color = content, maxLines = if (wraps) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
+            val label: @Composable (String, Modifier) -> Unit = { shown, textModifier ->
+                Text(shown, textModifier, style = MaterialTheme.typography.labelMedium, color = content, maxLines = if (wraps) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (roomFor == null) {
+                label(text, Modifier)
+            } else {
+                Box(contentAlignment = Alignment.Center) {
+                    // Only holds the room: not drawn, and not read out.
+                    label(roomFor, Modifier.alpha(0f).clearAndSetSemantics {})
+                    label(text, Modifier)
+                }
+            }
         }
     }
 }
